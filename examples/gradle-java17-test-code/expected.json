@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "buildTool": "GRADLE",
+  "tests": {
+    "byEngine": {
+      "junit-jupiter": 12,
+      "junit-vintage": 3
+    },
+    "succeeded": 15,
+    "failed": 0,
+    "code": {
+      "scanned": 15,
+      "withoutAssertions": 7
+    }
+  },
+  "mocking": {
+    "testsVerifyingInteractions": 1
+  },
+  "probeErrors": []
+}

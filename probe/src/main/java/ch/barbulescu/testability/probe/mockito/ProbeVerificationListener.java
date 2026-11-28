@@ -14,7 +14,7 @@ import java.lang.reflect.Proxy;
  * which the probe compiles against, so the listener is a proxy of it, made only when it exists.
  * <p>
  * {@code verifyNoMoreInteractions} and {@code verifyNoInteractions} never reach a listener:
- * {@code junit.NoMoreInteractionsDetector} finds them in the test's bytecode instead.
+ * {@code junit.TestCodeScanner} finds them in the test's bytecode instead.
  */
 final class ProbeVerificationListener implements InvocationHandler {
 

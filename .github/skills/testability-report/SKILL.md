@@ -81,6 +81,7 @@ Findings are what the reports show that is worth fixing, next to the level. They
 | `lenient-mocks` | `testsUsingLenientMocks > 0` | mocking |
 | `spies` | `testsUsingSpies > 0` | mocking |
 | `pinned-interactions` | `testsVerifyingNoMoreInteractions > 0` | mocking |
+| `no-assertions` | `tests.code.withoutAssertions > 0` | test code |
 | `fixed-order` | `tests.fixedOrderClasses > 0` | JUnit |
 | `slow-tests` | `byDuration` `1s-10s` + `10s+` > 0 | JUnit |
 | `disabled-tests` | `tests.skipped > 0` | JUnit |
@@ -101,6 +102,7 @@ You may also point out signals the classifier doesn't report, when the numbers s
 - `spring.contextsLoaded` counts distinct contexts, not test classes. `contextLoadMs / contextsLoaded` is the average cost of each extra context. A context that failed to load isn't counted or timed.
 - `tests.failures.assertion` means a test caught a problem. `tests.failures.error` means the test or its environment broke before it could check anything. A Spring context that fails to load shows up as `java.lang.IllegalStateException` for every test that needed it, and with Boot its root cause is in `bootStarts.failureRootCauses`.
 - `tests.failedContainers.count` counts classes (or templates, or engines) that failed themselves, typically in `@BeforeAll`/`@BeforeClass`. Their tests never started and are in no other count, not even `failed`: `testsNotRun` says how many. A module can have `failed == 0` and still a whole class that never ran.
+- `tests.code.withoutAssertions` is an upper bound, read from bytecode: a check made in a class outside the test sources (a `testFixtures` jar, a library) or through a method reference isn't seen. A smoke test such as `contextLoads()` legitimately has none. Compare it to `tests.code.scanned`, which covers Jupiter and JUnit 4 tests only.
 - `tests.aborted` counts failing assumptions and attempts a retrying extension gave up on. It isn't a failure, but many aborted tests mean tests that don't run in that environment.
 - `tests.skipped` counts disabled tests the way the build tool does. A disabled `@ParameterizedTest` counts as one. Tests disabled by commenting them out are invisible.
 - `tests.byDuration` runs from a test's start to its finish, including `@BeforeEach`/`@AfterEach`, but excluding `@BeforeAll` and Spring context loading.
@@ -175,6 +177,10 @@ Bring up only the signals that are present, and quote the numbers ("7 of 12 Spri
 - **`plainTestsUsingMocks` close to `plainTests`.** Nearly every unit test mocks something. Look for value objects and pure functions that need no mocks, and for repeated stubbing that a fake would replace.
 - **`testsUsingOnlyClassLevelMocks` in plain tests.** Mocks in `@BeforeAll`, static fields, or a `PER_CLASS` instance carry stubbing and recorded calls from one test into the next. Create them per test.
 
+### Test code
+
+- **`no-assertions`.** These tests run code and pass whatever it returns: they only fail when it throws, so they add coverage without checking behaviour, and mutation testing would show most of their mutants surviving. Add an assertion on the result or the state the code changed. A test that's there to show something doesn't throw should say so with `assertDoesNotThrow`. A Spring Boot `contextLoads()` can stay, but one is enough. If many tests check in a shared helper outside the test sources, the count is too high: say so.
+
 ### JUnit-level smells
 
 - **`fixed-order`.** `@TestMethodOrder` (except `MethodOrderer.Random`) or `@FixMethodOrder` usually means tests depend on each other. Make each test set up its own state, then switch to random order to prove it.
@@ -207,6 +213,7 @@ When the application's source is in the workspace, search the test sources (`src
 | `lenient-mocks` | `lenient()`, `Strictness.LENIENT`, `@MockitoSettings` |
 | `spies` | `spy(`, `@Spy`, `@SpyBean`, `@MockitoSpyBean`, `spyk`, `CALLS_REAL_METHODS` |
 | `pinned-interactions` | `verifyNoMoreInteractions`, `verifyNoInteractions`, `verifyZeroInteractions`, `only()` |
+| `no-assertions` | test methods without `assert`, `assertThat`, `verify`, `expect`, `should` or `check` calls, and their helpers |
 | `fixed-order` | `@TestMethodOrder`, `@FixMethodOrder`, `@Order` |
 | `slow-tests` | `Thread.sleep`, `TimeUnit.*.sleep`, `SECONDS.sleep` |
 | `disabled-tests` | `@Disabled`, `@Ignore`, `@DisabledIf*`, `disabledWithoutDocker` |

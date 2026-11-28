@@ -30,6 +30,8 @@ public enum Finding {
     SPIES("spies"),
     /** {@code mocking.testsVerifyingNoMoreInteractions}: tests that break on any new call. */
     PINNED_INTERACTIONS("pinned-interactions"),
+    /** {@code tests.code.withoutAssertions}: tests that pass whatever the code returns. */
+    NO_ASSERTIONS("no-assertions"),
     /** {@code tests.fixedOrderClasses}: tests that likely depend on each other. */
     FIXED_ORDER("fixed-order"),
     /** {@code tests.byDuration}: tests that take over a second each. */

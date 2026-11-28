@@ -52,6 +52,9 @@ public final class ProbeRecorder {
     private final AtomicInteger repeatedTestMethods = new AtomicInteger();
     private final AtomicInteger timeoutClasses = new AtomicInteger();
     private final AtomicInteger timeoutMethods = new AtomicInteger();
+    // Facts read from the bytecode of finished Jupiter and JUnit 4 tests.
+    private final AtomicInteger testsScanned = new AtomicInteger();
+    private final AtomicInteger testsWithoutAssertions = new AtomicInteger();
     // Finished tests by where they sit, from the segments of their unique IDs.
     private final AtomicInteger parameterizedTests = new AtomicInteger();
     private final AtomicInteger dynamicTests = new AtomicInteger();
@@ -261,6 +264,17 @@ public final class ProbeRecorder {
         }
         if ((verificationKinds & TestNodeTracker.VERIFIES_NO_MORE_INTERACTIONS) != 0) {
             testsVerifyingNoMoreInteractions.incrementAndGet();
+        }
+    }
+
+    /**
+     * A finished test whose bytecode was read. {@code asserts} is false when it calls no
+     * assertion, verification or other check, so it can only fail by throwing.
+     */
+    public void recordTestCode(boolean asserts) {
+        testsScanned.incrementAndGet();
+        if (!asserts) {
+            testsWithoutAssertions.incrementAndGet();
         }
     }
 
@@ -609,6 +623,10 @@ public final class ProbeRecorder {
             writer.name("parameterized").value(parameterizedTests.get());
             writer.name("dynamic").value(dynamicTests.get());
             writer.name("nested").value(nestedTests.get());
+            writer.endObject();
+            writer.name("code").beginObject();
+            writer.name("scanned").value(testsScanned.get());
+            writer.name("withoutAssertions").value(testsWithoutAssertions.get());
             writer.endObject();
             writer.name("byTag").beginObject();
             for (Map.Entry<String, AtomicInteger> entry : new TreeMap<>(testsByTag).entrySet()) {

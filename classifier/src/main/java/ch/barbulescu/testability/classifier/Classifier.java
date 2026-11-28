@@ -267,6 +267,12 @@ public final class Classifier {
     }
 
     private static void testFindings(JsonNode tests, JsonNode spring, Map<Finding, String> findings) {
+        JsonNode code = tests.path("code");
+        int withoutAssertions = code.path("withoutAssertions").asInt(0);
+        if (withoutAssertions > 0) {
+            findings.put(Finding.NO_ASSERTIONS, withoutAssertions + " of "
+                    + count(code.path("scanned").asInt(0), "test", "tests") + " check nothing");
+        }
         int fixedOrder = tests.path("fixedOrderClasses").asInt(0);
         if (fixedOrder > 0) {
             findings.put(Finding.FIXED_ORDER, count(fixedOrder, "class", "classes") + " with a fixed test order");

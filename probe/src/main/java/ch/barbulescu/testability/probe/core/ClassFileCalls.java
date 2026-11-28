@@ -24,7 +24,7 @@ public final class ClassFileCalls {
         public final String name;
         public final String descriptor;
 
-        Call(String owner, String name, String descriptor) {
+        public Call(String owner, String name, String descriptor) {
             this.owner = owner;
             this.name = name;
             this.descriptor = descriptor;

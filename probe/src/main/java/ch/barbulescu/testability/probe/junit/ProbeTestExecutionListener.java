@@ -40,7 +40,7 @@ public final class ProbeTestExecutionListener implements TestExecutionListener {
     // The unique IDs of templates that repeat or retry one test rather than parameterize it.
     private static final Set<String> INSPECTED_TEMPLATES = ConcurrentHashMap.newKeySet();
     private static final FlakyTestDetector FLAKY_TESTS = new FlakyTestDetector();
-    private static final NoMoreInteractionsDetector NO_MORE_INTERACTIONS = new NoMoreInteractionsDetector();
+    private static final TestCodeScanner TEST_CODE = new TestCodeScanner();
 
     private volatile TestPlan testPlan;
     private final Map<String, Long> testStartNanos = new ConcurrentHashMap<>();
@@ -189,18 +189,28 @@ public final class ProbeTestExecutionListener implements TestExecutionListener {
         }
     }
 
-    /** Read from the bytecode, so only when Mockito is there to be called. */
-    private static boolean verifiesNoMoreInteractions(TestIdentifier test) {
+    /** What the test's method calls, read from its bytecode, or {@code NOT_SCANNED} without a method source. */
+    private static int testCodeKinds(TestIdentifier test) {
         TestSource source = test.getSource().orElse(null);
-        if (!MockitoHook.isObserved() || !(source instanceof MethodSource)) {
-            return false;
+        if (!(source instanceof MethodSource)) {
+            return TestCodeScanner.NOT_SCANNED;
         }
         MethodSource methodSource = (MethodSource) source;
         Class<?> testClass = loadClass(methodSource.getClassName());
         Method method = testClass == null
                 ? null
                 : TestMethods.find(testClass, methodSource.getMethodName(), methodSource.getMethodParameterTypes());
-        return method != null && NO_MORE_INTERACTIONS.verifiesNoMoreInteractions(testClass, method);
+        return method == null ? TestCodeScanner.NOT_SCANNED : TEST_CODE.kindsOf(testClass, method);
+    }
+
+    /**
+     * Jupiter's and JUnit 4's tests are methods that pass unless they throw, so a method that
+     * calls no check can't fail on a wrong result. jqwik's properties can return a boolean,
+     * and Spock compiles its conditions into calls of its own, so other engines aren't read.
+     */
+    private static boolean isScannedForAssertions(TestIdentifier test) {
+        String engineId = engineIdOf(test);
+        return "junit-jupiter".equals(engineId) || "junit-vintage".equals(engineId);
     }
 
     private static Class<?> loadClass(String className) {
@@ -259,11 +269,21 @@ public final class ProbeTestExecutionListener implements TestExecutionListener {
             if (!testIdentifier.isTest()) {
                 return;
             }
-            int kinds = TestNodeTracker.getInstance().verificationKinds(testIdentifier.getUniqueId());
-            if (verifiesNoMoreInteractions(testIdentifier)) {
-                kinds |= TestNodeTracker.VERIFIES_NO_MORE_INTERACTIONS;
+            int verificationKinds = TestNodeTracker.getInstance().verificationKinds(testIdentifier.getUniqueId());
+            int codeKinds = testCodeKinds(testIdentifier);
+            boolean scanned = codeKinds != TestCodeScanner.NOT_SCANNED;
+            // Mockito tells no listener about verifyNoMoreInteractions, so its bytecode counts,
+            // but only when Mockito is there to be called.
+            if (scanned && MockitoHook.isObserved() && (codeKinds & TestCallKinds.VERIFIES_NO_MORE_INTERACTIONS) != 0) {
+                verificationKinds |= TestNodeTracker.VERIFIES_NO_MORE_INTERACTIONS;
             }
-            ProbeRecorder.getInstance().recordTestVerifications(kinds);
+            ProbeRecorder recorder = ProbeRecorder.getInstance();
+            recorder.recordTestVerifications(verificationKinds);
+            if (scanned && isScannedForAssertions(testIdentifier)) {
+                // A verify seen at run time is a check too, also one made in a library's helper,
+                // where the bytecode isn't followed.
+                recorder.recordTestCode((codeKinds & TestCallKinds.ASSERTS) != 0 || verificationKinds != 0);
+            }
         });
         Safe.run(() -> {
             if (!testIdentifier.isTest()) {
