@@ -48,7 +48,7 @@ Add it to the **test runtime classpath** only.
 <dependency>
   <groupId>ch.barbulescu.testability</groupId>
   <artifactId>testability-probe</artifactId>
-  <version>0.2.0</version>
+  <version>0.3.0</version>
   <scope>test</scope>
 </dependency>
 ```
@@ -59,7 +59,7 @@ In a corporate parent POM, put it in `<dependencies>`, not `<dependencyManagemen
 
 ```kotlin
 dependencies {
-    testRuntimeOnly("ch.barbulescu.testability:testability-probe:0.2.0")
+    testRuntimeOnly("ch.barbulescu.testability:testability-probe:0.3.0")
 }
 ```
 
@@ -70,7 +70,7 @@ Put this in a convention plugin so every project gets it. For repos that use nei
 `testability-probe-maven-extension` adds the probe to a Maven build without any change to its POMs. Load it as a core extension:
 
 ```bash
-mvn verify -Dmaven.ext.class.path=/path/to/testability-probe-maven-extension-0.2.0.jar
+mvn verify -Dmaven.ext.class.path=/path/to/testability-probe-maven-extension-0.3.0.jar
 ```
 
 After Maven reads the POMs and before it resolves dependencies, the extension adds the probe as a `test`-scoped dependency to every project except `pom` projects. Surefire and Failsafe then see it as if the POM declared it. The probe resolves through the build's own repositories and `settings.xml` mirror. The extension and the probe are released together, and the extension adds the probe of its own version.
@@ -191,7 +191,7 @@ MockK has no listener API like Mockito's, so the probe finds MockK mocks after t
 ```json
 {
   "schemaVersion": 1,
-  "probeVersion": "0.2.0",
+  "probeVersion": "0.3.0",
   "ci": { "projectPath": "group/payments", "jobId": "123", "commitSha": "abc…", "pipelineSource": "push" },
   "moduleDir": "services/payments",
   "workerId": "4211-a7f3c09e",

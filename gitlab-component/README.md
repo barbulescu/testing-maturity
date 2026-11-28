@@ -122,7 +122,7 @@ To pin a version, for example to roll out a new release step by step:
 
 ```yaml
     inputs:
-      version: 0.2.0
+      version: 0.3.0
 ```
 
 ## Turning the probe off
