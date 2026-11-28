@@ -11,15 +11,16 @@ import java.lang.reflect.Method;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The fixtures are only read, never run: their methods carry no {@code @Test}, so no engine
  * picks them up, and their lifecycle methods never run either.
  */
-class NoMoreInteractionsDetectorTest {
+class TestCodeScannerTest {
 
-    private final NoMoreInteractionsDetector detector = new NoMoreInteractionsDetector();
+    private final TestCodeScanner scanner = new TestCodeScanner();
 
     @SuppressWarnings("unused")
     static class DirectCallsFixture {
@@ -201,11 +202,142 @@ class NoMoreInteractionsDetectorTest {
         assertFalse(scans(EnclosingFixture.StaticNested.class, "anyTest"));
     }
 
+    @SuppressWarnings({"unused", "ConstantValue"})
+    static class AssertionsFixture {
+        Runnable mock;
+        int value = 1;
+
+        void noCheck() {
+            Integer.parseInt("1");
+        }
+
+        void callsALibraryThatChecksNothing() {
+            java.util.Objects.requireNonNull(mock);
+        }
+
+        void jupiter() {
+            org.junit.jupiter.api.Assertions.assertEquals(1, value);
+        }
+
+        void jupiterThrows() {
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> {
+                throw new IllegalStateException();
+            });
+        }
+
+        void inLambda() {
+            org.junit.jupiter.api.Assertions.assertAll(() -> org.junit.jupiter.api.Assertions.assertTrue(value > 0));
+        }
+
+        void junit4() {
+            org.junit.Assert.assertTrue(value > 0);
+        }
+
+        void hamcrest() {
+            org.hamcrest.MatcherAssert.assertThat(value, org.hamcrest.CoreMatchers.is(1));
+        }
+
+        void javaAssert() {
+            assert value > 0;
+        }
+
+        void mockitoVerify() {
+            Mockito.verify(mock).run();
+        }
+
+        void throughHelperClass() {
+            TestCodeScannerHelpers.checkPositive(value);
+        }
+
+        void throughHelperClassThatChecksNothing() {
+            TestCodeScannerHelpers.log(value);
+        }
+
+        void inAnonymousClass() {
+            new Runnable() {
+                @Override
+                public void run() {
+                    org.junit.jupiter.api.Assertions.assertTrue(value > 0);
+                }
+            }.run();
+        }
+
+        @org.junit.Test(expected = IllegalStateException.class)
+        public void junit4ExpectedException() {
+            throw new IllegalStateException();
+        }
+
+        @org.junit.Test
+        public void junit4WithoutExpectedException() {
+        }
+    }
+
+    @SuppressWarnings("unused")
+    static class SleepingFixture {
+        void sleeps() throws InterruptedException {
+            Thread.sleep(1);
+        }
+
+        void sleepsInAHelper() throws InterruptedException {
+            pause();
+        }
+
+        void doesNotSleep() {
+        }
+
+        private void pause() throws InterruptedException {
+            java.util.concurrent.TimeUnit.MILLISECONDS.sleep(1);
+        }
+    }
+
+    @Test
+    void sleepingIsFoundAlsoInHelpers() {
+        assertTrue((kindsOf(SleepingFixture.class, "sleeps") & TestCallKinds.SLEEPS) != 0);
+        assertTrue((kindsOf(SleepingFixture.class, "sleepsInAHelper") & TestCallKinds.SLEEPS) != 0);
+        assertEquals(0, kindsOf(SleepingFixture.class, "doesNotSleep") & TestCallKinds.SLEEPS);
+    }
+
+    @Test
+    void aTestWithoutAnyCheckDoesNotAssert() {
+        assertFalse(asserts(AssertionsFixture.class, "noCheck"));
+        assertFalse(asserts(AssertionsFixture.class, "callsALibraryThatChecksNothing"));
+        assertFalse(asserts(AssertionsFixture.class, "throughHelperClassThatChecksNothing"));
+        assertFalse(asserts(AssertionsFixture.class, "junit4WithoutExpectedException"));
+    }
+
+    @Test
+    void assertionsOfEveryKindAreFound() {
+        assertTrue(asserts(AssertionsFixture.class, "jupiter"));
+        assertTrue(asserts(AssertionsFixture.class, "jupiterThrows"));
+        assertTrue(asserts(AssertionsFixture.class, "junit4"));
+        assertTrue(asserts(AssertionsFixture.class, "hamcrest"));
+        assertTrue(asserts(AssertionsFixture.class, "javaAssert"));
+        assertTrue(asserts(AssertionsFixture.class, "mockitoVerify"));
+        assertTrue(asserts(AssertionsFixture.class, "junit4ExpectedException"));
+    }
+
+    @Test
+    void assertionsAreFoundInLambdasHelperClassesAndAnonymousClasses() {
+        assertTrue(asserts(AssertionsFixture.class, "inLambda"));
+        assertTrue(asserts(AssertionsFixture.class, "throughHelperClass"));
+        assertTrue(asserts(AssertionsFixture.class, "inAnonymousClass"));
+    }
+
+    @Test
+    void pinningIsAlsoAnAssertion() {
+        assertTrue(asserts(DirectCallsFixture.class, "noMoreInteractions"));
+    }
+
+    @Test
+    void aMethodWithoutReadableBytecodeIsNotScanned() throws NoSuchMethodException {
+        assertEquals(TestCodeScanner.NOT_SCANNED, scanner.kindsOf(String.class, String.class.getMethod("length")));
+    }
+
     @Test
     void descriptorsMatchTheBytecode() throws NoSuchMethodException {
-        assertEquals("(I)V", NoMoreInteractionsDetector.descriptorOf(
+        assertEquals("(I)V", TestCodeScanner.descriptorOf(
                 DirectCallsFixture.class.getDeclaredMethod("recursesWithoutPinning", int.class)));
-        assertEquals("([Ljava/lang/String;JZ)[[D", NoMoreInteractionsDetector.descriptorOf(
+        assertEquals("([Ljava/lang/String;JZ)[[D", TestCodeScanner.descriptorOf(
                 Signatures.class.getDeclaredMethod("mixed", String[].class, long.class, boolean.class)));
     }
 
@@ -217,11 +349,36 @@ class NoMoreInteractionsDetectorTest {
     }
 
     private boolean scans(Class<?> testClass, String methodName) {
+        return (kindsOf(testClass, methodName) & TestCallKinds.VERIFIES_NO_MORE_INTERACTIONS) != 0;
+    }
+
+    private boolean asserts(Class<?> testClass, String methodName) {
+        int kinds = kindsOf(testClass, methodName);
+        assertNotEquals(TestCodeScanner.NOT_SCANNED, kinds, methodName + " must be readable");
+        return (kinds & TestCallKinds.ASSERTS) != 0;
+    }
+
+    private int kindsOf(Class<?> testClass, String methodName) {
         for (Method method : testClass.getDeclaredMethods()) {
             if (method.getName().equals(methodName)) {
-                return detector.verifiesNoMoreInteractions(testClass, method);
+                return scanner.kindsOf(testClass, method);
             }
         }
         throw new AssertionError("no method " + methodName + " in " + testClass);
+    }
+}
+
+/** A helper in the test sources, outside the test class: the scan follows calls into it. */
+final class TestCodeScannerHelpers {
+
+    private TestCodeScannerHelpers() {
+    }
+
+    static void checkPositive(int value) {
+        org.junit.jupiter.api.Assertions.assertTrue(value > 0);
+    }
+
+    static void log(int value) {
+        String.valueOf(value);
     }
 }

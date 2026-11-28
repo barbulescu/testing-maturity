@@ -30,6 +30,7 @@ public final class ProbeSpringTestExecutionListener extends AbstractTestExecutio
                     facts.dirtiesContextClass, facts.dirtiesContextMethods);
             recorder.recordSpringTestClassWiring(facts.webEnvironment, facts.testDatabaseReplaced,
                     facts.serviceConnection, facts.dynamicPropertySource, facts.embeddedKafka);
+            recorder.recordSpringTestClassTransactions(facts.transactional, facts.commits);
             // Declared mock/spy beans count even when the context came from the cache, i.e. when
             // no mock was created while this class ran.
             TestNodeTracker.getInstance().springTestClass(

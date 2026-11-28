@@ -9,13 +9,14 @@
     "springBoot": true
   },
   "used": {
-    "testcontainers": false
+    "testcontainers": false,
+    "wiremock": true
   },
   "tests": {
     "byEngine": {
-      "junit-jupiter": 2
+      "junit-jupiter": 3
     },
-    "succeeded": 1,
+    "succeeded": 2,
     "failed": 0,
     "skipped": 1
   },

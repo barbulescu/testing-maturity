@@ -54,6 +54,8 @@ dependencies {
     // @MockBean's default attribute values reference org.mockito.Answers, so reading the
     // annotation via reflection needs this on the classpath even without creating a mock.
     testImplementation("org.mockito:mockito-core:5.14.2")
+    // WireMock's extension, server and rule as field types, read by name in WireMockDetectorTest.
+    testImplementation("org.wiremock:wiremock-standalone:3.13.2")
 }
 
 tasks.processResources {

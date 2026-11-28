@@ -3,12 +3,12 @@
   "buildTool": "GRADLE",
   "tests": {
     "byEngine": {
-      "junit-jupiter": 6,
+      "junit-jupiter": 9,
       "junit-vintage": 1
     },
-    "succeeded": 1,
+    "succeeded": 2,
     "failed": 5,
-    "aborted": 1,
+    "aborted": 3,
     "skipped": 0,
     "failures": {
       "assertion": 3,
@@ -19,6 +19,14 @@
         "java.nio.file.NoSuchFileException": 1,
         "org.junit.ComparisonFailure": 1,
         "org.opentest4j.AssertionFailedError": 1
+      }
+    },
+    "failedContainers": {
+      "count": 3,
+      "testsNotRun": 3,
+      "byType": {
+        "java.lang.IllegalStateException": 2,
+        "java.lang.UnsupportedOperationException": 1
       }
     }
   },

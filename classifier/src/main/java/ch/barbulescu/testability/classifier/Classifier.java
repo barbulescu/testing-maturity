@@ -62,9 +62,12 @@ public final class Classifier {
         boolean flaky = tests.path("flakyTests").asInt(0) > 0;
         // A retrying test that passed on its first attempt this time hides flakiness all the same.
         boolean retrying = tests.path("retryingTestMethods").asInt(0) > 0;
+        // A class that failed in @BeforeAll leaves its tests out of every count, so "failed" alone
+        // may not show it.
+        boolean failedContainers = tests.path("failedContainers").path("count").asInt(0) > 0;
         // succeeded == 0 also lands here: if everything ran was skipped, that's not a
         // clean pass, it's a module that didn't really get exercised.
-        if (failed > 0 || flaky || retrying || probeHadErrors || succeeded == 0) {
+        if (failed > 0 || failedContainers || flaky || retrying || probeHadErrors || succeeded == 0) {
             return Level.TESTS_RUN;
         }
 
@@ -110,10 +113,11 @@ public final class Classifier {
     }
 
     private static boolean isIntegrationAware(JsonNode report) {
-        // Testcontainers on the classpath is often inherited from a parent POM and never used,
-        // so only a test that made it talk to Docker counts. WireMock has no such signal, and
-        // its presence alone says just as little, so it doesn't count.
-        if (usesRealInfrastructure(report)) {
+        // Testcontainers and WireMock on the classpath are often inherited from a parent POM and
+        // never used, so only a test that made Testcontainers talk to Docker counts, and a test
+        // class that started a WireMock server or a test that called it. WireMock stands in for
+        // a remote service, so it doesn't count as real infrastructure for the next level.
+        if (usesRealInfrastructure(report) || report.path("used").path("wiremock").asBoolean(false)) {
             return true;
         }
         JsonNode spring = report.path("spring");
@@ -142,6 +146,9 @@ public final class Classifier {
         Set<TestStyle> styles = EnumSet.noneOf(TestStyle.class);
         if (isMutationRun(report)) {
             styles.add(TestStyle.MUTATION_TESTING);
+        }
+        if (report != null && "FAILSAFE".equals(report.path("mavenPlugin").asText(null))) {
+            styles.add(TestStyle.SEPARATE_INTEGRATION_TESTS);
         }
         JsonNode tests = report == null ? null : report.get("tests");
         if (tests == null) {
@@ -173,12 +180,21 @@ public final class Classifier {
         return styles;
     }
 
-    /** The styles of a module: those of its build's merged reports, plus mutation testing if PIT ran. */
+    /**
+     * The styles of a module: those of its build's merged reports, plus mutation testing if PIT
+     * ran, and separate integration tests if any report comes from Failsafe. Merging keeps the
+     * first report's {@code mavenPlugin}, so the reports are looked at one by one for that.
+     */
     public static Set<TestStyle> moduleStyles(List<JsonNode> reports) {
         List<JsonNode> testRuns = testRuns(reports);
         Set<TestStyle> styles = testRuns.isEmpty() ? EnumSet.noneOf(TestStyle.class) : styles(Reports.merge(testRuns));
         if (testRuns.size() < reports.size()) {
             styles.add(TestStyle.MUTATION_TESTING);
+        }
+        for (JsonNode report : testRuns) {
+            if ("FAILSAFE".equals(report.path("mavenPlugin").asText(null))) {
+                styles.add(TestStyle.SEPARATE_INTEGRATION_TESTS);
+            }
         }
         return styles;
     }
@@ -195,6 +211,9 @@ public final class Classifier {
         }
         springFindings(report.path("spring"), findings);
         mockingFindings(report.path("mocking"), findings);
+        if (report.path("onClasspath").path("powermock").asBoolean(false)) {
+            findings.put(Finding.POWERMOCK, "PowerMock on the test classpath");
+        }
         testFindings(report.path("tests"), report.path("spring"), findings);
 
         String bootVersion = report.path("versions").path("springBoot").asText(null);
@@ -224,6 +243,16 @@ public final class Classifier {
         if (embeddedKafka > 0) {
             findings.put(Finding.EMBEDDED_KAFKA, count(embeddedKafka, "test class", "test classes")
                     + " with @EmbeddedKafka");
+        }
+        int commits = spring.path("commitTestClasses").asInt(0);
+        int rolledBack = spring.path("transactionalTestClasses").asInt(0) - commits;
+        if (rolledBack > 0) {
+            findings.put(Finding.ROLLED_BACK_TRANSACTIONS, count(rolledBack, "test class runs", "test classes run")
+                    + " in transactions that Spring rolls back");
+        }
+        if (commits > 0) {
+            findings.put(Finding.COMMITTING_TESTS, count(commits, "test class commits", "test classes commit")
+                    + " what its tests write (@Commit or @Rollback(false))");
         }
         int contexts = spring.path("contextsLoaded").asInt(0);
         if (contexts >= MANY_CONTEXTS) {
@@ -264,6 +293,34 @@ public final class Classifier {
     }
 
     private static void testFindings(JsonNode tests, JsonNode spring, Map<Finding, String> findings) {
+        JsonNode code = tests.path("code");
+        int withoutAssertions = code.path("withoutAssertions").asInt(0);
+        if (withoutAssertions > 0) {
+            findings.put(Finding.NO_ASSERTIONS, withoutAssertions + " of "
+                    + count(code.path("scanned").asInt(0), "test", "tests") + " check nothing");
+        }
+        int sleeping = code.path("sleeping").asInt(0);
+        if (sleeping > 0) {
+            StringBuilder evidence = new StringBuilder(count(sleeping, "test calls", "tests call"))
+                    .append(" Thread.sleep or TimeUnit.sleep");
+            int awaiting = code.path("awaiting").asInt(0);
+            if (awaiting > 0) {
+                evidence.append(", ").append(count(awaiting, "waits", "wait")).append(" with Awaitility");
+            }
+            findings.put(Finding.SLEEPING_TESTS, evidence.toString());
+        }
+        int readingClock = code.path("readingClock").asInt(0);
+        int unseededRandom = code.path("unseededRandom").asInt(0);
+        if (readingClock + unseededRandom > 0) {
+            List<String> evidence = new ArrayList<>();
+            if (readingClock > 0) {
+                evidence.add(count(readingClock, "test reads", "tests read") + " the system clock");
+            }
+            if (unseededRandom > 0) {
+                evidence.add(count(unseededRandom, "test uses", "tests use") + " randomness without a seed");
+            }
+            findings.put(Finding.NONDETERMINISTIC_INPUTS, String.join(", ", evidence));
+        }
         int fixedOrder = tests.path("fixedOrderClasses").asInt(0);
         if (fixedOrder > 0) {
             findings.put(Finding.FIXED_ORDER, count(fixedOrder, "class", "classes") + " with a fixed test order");

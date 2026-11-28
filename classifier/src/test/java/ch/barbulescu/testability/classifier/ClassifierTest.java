@@ -40,6 +40,13 @@ class ClassifierTest {
     }
 
     @Test
+    void failedContainerIsLevelOneEvenIfEveryTestThatRanPassed() throws IOException {
+        assertEquals(Level.TESTS_RUN, Classifier.classify(json(
+                "{\"tests\":{\"succeeded\":2,\"failed\":0,\"skipped\":0,"
+                        + "\"failedContainers\":{\"count\":1,\"testsNotRun\":3}},\"probeErrors\":[]}")));
+    }
+
+    @Test
     void probeErrorsCapAtLevelOneEvenIfTestsPassed() throws IOException {
         assertEquals(Level.TESTS_RUN, Classifier.classify(
                 json("{\"tests\":{\"succeeded\":2,\"failed\":0,\"skipped\":0},\"probeErrors\":[\"java.io.IOException\"]}")));
@@ -50,6 +57,13 @@ class ClassifierTest {
         assertEquals(Level.TESTS_PASS_CLEANLY, Classifier.classify(json(
                 "{\"tests\":{\"succeeded\":3,\"failed\":0,\"skipped\":0},"
                         + "\"onClasspath\":{\"testcontainers\":false,\"wiremock\":false},\"probeErrors\":[]}")));
+    }
+
+    @Test
+    void wireMockInUseIsIntegrationAwareButNotProductionLike() throws IOException {
+        assertEquals(Level.INTEGRATION_AWARE, Classifier.classify(json(
+                "{\"tests\":{\"succeeded\":3,\"failed\":0,\"skipped\":0},"
+                        + "\"onClasspath\":{\"wiremock\":true},\"used\":{\"wiremock\":true},\"probeErrors\":[]}")));
     }
 
     @Test
@@ -275,6 +289,32 @@ class ClassifierTest {
     }
 
     @Test
+    void transactionFindingsTellRollbackFromCommit() throws IOException {
+        Map<Finding, String> findings = Classifier.findings(json(
+                "{\"spring\":{\"transactionalTestClasses\":4,\"commitTestClasses\":1}}"));
+        assertEquals(List.of(Finding.ROLLED_BACK_TRANSACTIONS, Finding.COMMITTING_TESTS), List.copyOf(findings.keySet()));
+        assertEquals("3 test classes run in transactions that Spring rolls back", findings.get(Finding.ROLLED_BACK_TRANSACTIONS));
+        assertEquals("1 test class commits what its tests write (@Commit or @Rollback(false))",
+                findings.get(Finding.COMMITTING_TESTS));
+    }
+
+    @Test
+    void aFailsafeReportShowsASeparateIntegrationTestPhase() throws IOException {
+        JsonNode unit = json("{\"mavenPlugin\":\"SUREFIRE\",\"tests\":{\"succeeded\":2}}");
+        JsonNode integration = json("{\"mavenPlugin\":\"FAILSAFE\",\"tests\":{\"succeeded\":1}}");
+        assertTrue(Classifier.moduleStyles(List.of(unit, integration)).contains(TestStyle.SEPARATE_INTEGRATION_TESTS));
+        assertTrue(Classifier.styles(integration).contains(TestStyle.SEPARATE_INTEGRATION_TESTS));
+        assertFalse(Classifier.moduleStyles(List.of(unit)).contains(TestStyle.SEPARATE_INTEGRATION_TESTS));
+    }
+
+    @Test
+    void powerMockOnTheClasspathIsAFinding() throws IOException {
+        assertEquals("PowerMock on the test classpath",
+                Classifier.findings(json("{\"onClasspath\":{\"powermock\":true,\"easymock\":true}}")).get(Finding.POWERMOCK));
+        assertTrue(Classifier.findings(json("{\"onClasspath\":{\"powermock\":false}}")).isEmpty());
+    }
+
+    @Test
     void contextCountWithoutLoadTimeStillShowsTheCount() throws IOException {
         assertEquals("5 contexts loaded",
                 Classifier.findings(json("{\"spring\":{\"contextsLoaded\":5}}")).get(Finding.MANY_CONTEXTS));
@@ -299,10 +339,14 @@ class ClassifierTest {
         Map<Finding, String> findings = Classifier.findings(json("""
                 {"tests":{"byEngine":{"junit-jupiter":40,"junit-vintage":3},"succeeded":40,"failed":1,"aborted":1,"skipped":2,
                           "fixedOrderClasses":1,"byDuration":{"<100ms":35,"100ms-1s":5,"1s-10s":3,"10s+":1},
-                          "maxTestDurationMs":12500},
+                          "maxTestDurationMs":12500,"code":{"scanned":41,"withoutAssertions":5,"sleeping":1,"awaiting":0,
+                                  "readingClock":2,"unseededRandom":0}},
                  "coverage":{"jacoco":false}}"""));
-        assertEquals(List.of(Finding.FIXED_ORDER, Finding.SLOW_TESTS, Finding.DISABLED_TESTS, Finding.JUNIT4,
+        assertEquals(List.of(Finding.NO_ASSERTIONS, Finding.SLEEPING_TESTS, Finding.NONDETERMINISTIC_INPUTS, Finding.FIXED_ORDER, Finding.SLOW_TESTS, Finding.DISABLED_TESTS, Finding.JUNIT4,
                 Finding.COVERAGE_NOT_MEASURED), List.copyOf(findings.keySet()));
+        assertEquals("5 of 41 tests check nothing", findings.get(Finding.NO_ASSERTIONS));
+        assertEquals("1 test calls Thread.sleep or TimeUnit.sleep", findings.get(Finding.SLEEPING_TESTS));
+        assertEquals("2 tests read the system clock", findings.get(Finding.NONDETERMINISTIC_INPUTS));
         assertEquals("1 class with a fixed test order", findings.get(Finding.FIXED_ORDER));
         assertEquals("4 tests over 1 s, the slowest 12500 ms", findings.get(Finding.SLOW_TESTS));
         assertEquals("2 of 44 tests disabled", findings.get(Finding.DISABLED_TESTS));

@@ -15,26 +15,28 @@
   },
   "tests": {
     "byEngine": {
-      "junit-jupiter": 4
+      "junit-jupiter": 6
     },
-    "succeeded": 4,
+    "succeeded": 6,
     "failed": 0,
     "skipped": 0
   },
   "spring": {
-    "testClasses": 4,
-    "bootTestClasses": 2,
-    "sliceTestClasses": 2,
+    "testClasses": 6,
+    "bootTestClasses": 3,
+    "sliceTestClasses": 3,
     "bootTestsByWebEnvironment": {
-      "MOCK": 1,
+      "MOCK": 2,
       "RANDOM_PORT": 1,
       "DEFINED_PORT": 0,
       "NONE": 0
     },
-    "testDatabaseReplacedClasses": 1,
+    "testDatabaseReplacedClasses": 2,
     "serviceConnectionClasses": 0,
     "dynamicPropertySourceClasses": 1,
-    "embeddedKafkaClasses": 0
+    "embeddedKafkaClasses": 0,
+    "transactionalTestClasses": 4,
+    "commitTestClasses": 1
   },
   "probeErrors": []
 }

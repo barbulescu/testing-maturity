@@ -40,10 +40,13 @@ public final class ProbeTestExecutionListener implements TestExecutionListener {
     // The unique IDs of templates that repeat or retry one test rather than parameterize it.
     private static final Set<String> INSPECTED_TEMPLATES = ConcurrentHashMap.newKeySet();
     private static final FlakyTestDetector FLAKY_TESTS = new FlakyTestDetector();
-    private static final NoMoreInteractionsDetector NO_MORE_INTERACTIONS = new NoMoreInteractionsDetector();
+    private static final TestCodeScanner TEST_CODE = new TestCodeScanner();
 
     private volatile TestPlan testPlan;
     private final Map<String, Long> testStartNanos = new ConcurrentHashMap<>();
+    // Tests that started, and those already counted as not run below a failed container, so a
+    // test below two failed containers (a @Nested class and its enclosing class) counts once.
+    private final Set<String> accountedTests = ConcurrentHashMap.newKeySet();
     private final Map<String, Boolean> perClassByClassName = new ConcurrentHashMap<>();
 
     @Override
@@ -64,6 +67,7 @@ public final class ProbeTestExecutionListener implements TestExecutionListener {
         Safe.run(() -> {
             if (testIdentifier.isTest()) {
                 testStartNanos.put(testIdentifier.getUniqueId(), System.nanoTime());
+                accountedTests.add(testIdentifier.getUniqueId());
                 // The tests started and not yet finished, this one included. Plans in one JVM
                 // run one after another, so a plan's own tests are all that can run at once.
                 ProbeRecorder.getInstance().recordConcurrentTests(testStartNanos.size());
@@ -132,6 +136,9 @@ public final class ProbeTestExecutionListener implements TestExecutionListener {
         if (TimeoutDetector.hasTimeout(testClass)) {
             ProbeRecorder.getInstance().recordTimeoutClass();
         }
+        if (WireMockDetector.declaresWireMock(testClass)) {
+            ProbeRecorder.getInstance().recordWireMockUsed();
+        }
     }
 
     /**
@@ -185,18 +192,28 @@ public final class ProbeTestExecutionListener implements TestExecutionListener {
         }
     }
 
-    /** Read from the bytecode, so only when Mockito is there to be called. */
-    private static boolean verifiesNoMoreInteractions(TestIdentifier test) {
+    /** What the test's method calls, read from its bytecode, or {@code NOT_SCANNED} without a method source. */
+    private static int testCodeKinds(TestIdentifier test) {
         TestSource source = test.getSource().orElse(null);
-        if (!MockitoHook.isObserved() || !(source instanceof MethodSource)) {
-            return false;
+        if (!(source instanceof MethodSource)) {
+            return TestCodeScanner.NOT_SCANNED;
         }
         MethodSource methodSource = (MethodSource) source;
         Class<?> testClass = loadClass(methodSource.getClassName());
         Method method = testClass == null
                 ? null
                 : TestMethods.find(testClass, methodSource.getMethodName(), methodSource.getMethodParameterTypes());
-        return method != null && NO_MORE_INTERACTIONS.verifiesNoMoreInteractions(testClass, method);
+        return method == null ? TestCodeScanner.NOT_SCANNED : TEST_CODE.kindsOf(testClass, method);
+    }
+
+    /**
+     * Jupiter's and JUnit 4's tests are methods that pass unless they throw, so a method that
+     * calls no check can't fail on a wrong result. jqwik's properties can return a boolean,
+     * and Spock compiles its conditions into calls of its own, so other engines aren't read.
+     */
+    private static boolean isScannedForAssertions(TestIdentifier test) {
+        String engineId = engineIdOf(test);
+        return "junit-jupiter".equals(engineId) || "junit-vintage".equals(engineId);
     }
 
     private static Class<?> loadClass(String className) {
@@ -250,15 +267,41 @@ public final class ProbeTestExecutionListener implements TestExecutionListener {
             recorder.recordTestMockUsage(tracker.isSpringTest(id), tracker.usesMocks(id), tracker.mockKinds(id),
                     tracker.ownMockCount(id), tracker.classLevelMockCount(id), tracker.className(id));
         });
+        Safe.run(() -> containerFinished(testIdentifier, result));
         Safe.run(() -> {
             if (!testIdentifier.isTest()) {
                 return;
             }
-            int kinds = TestNodeTracker.getInstance().verificationKinds(testIdentifier.getUniqueId());
-            if (verifiesNoMoreInteractions(testIdentifier)) {
-                kinds |= TestNodeTracker.VERIFIES_NO_MORE_INTERACTIONS;
+            int verificationKinds = TestNodeTracker.getInstance().verificationKinds(testIdentifier.getUniqueId());
+            int codeKinds = testCodeKinds(testIdentifier);
+            boolean scanned = codeKinds != TestCodeScanner.NOT_SCANNED;
+            // Mockito tells no listener about verifyNoMoreInteractions, so its bytecode counts,
+            // but only when Mockito is there to be called.
+            if (scanned && MockitoHook.isObserved() && (codeKinds & TestCallKinds.VERIFIES_NO_MORE_INTERACTIONS) != 0) {
+                verificationKinds |= TestNodeTracker.VERIFIES_NO_MORE_INTERACTIONS;
             }
-            ProbeRecorder.getInstance().recordTestVerifications(kinds);
+            ProbeRecorder recorder = ProbeRecorder.getInstance();
+            recorder.recordTestVerifications(verificationKinds);
+            if (scanned && isScannedForAssertions(testIdentifier)) {
+                // A verify seen at run time is a check too, also one made in a library's helper,
+                // where the bytecode isn't followed.
+                recorder.recordTestCode((codeKinds & TestCallKinds.ASSERTS) != 0 || verificationKinds != 0);
+                if ((codeKinds & TestCallKinds.SLEEPS) != 0) {
+                    recorder.recordSleepingTest();
+                }
+                if ((codeKinds & TestCallKinds.AWAITS) != 0) {
+                    recorder.recordAwaitingTest();
+                }
+                if ((codeKinds & TestCallKinds.READS_CLOCK) != 0) {
+                    recorder.recordClockReadingTest();
+                }
+                if ((codeKinds & TestCallKinds.UNSEEDED_RANDOM) != 0) {
+                    recorder.recordUnseededRandomTest();
+                }
+            }
+            if (scanned && (codeKinds & TestCallKinds.USES_WIREMOCK) != 0) {
+                recorder.recordWireMockUsed();
+            }
         });
         Safe.run(() -> {
             if (!testIdentifier.isTest()) {
@@ -273,6 +316,46 @@ public final class ProbeTestExecutionListener implements TestExecutionListener {
             recorder.recordTestTags(tagsOf(testIdentifier));
         });
         Safe.run(() -> TestNodeTracker.getInstance().nodeFinished(testIdentifier.getUniqueId()));
+    }
+
+    /**
+     * A container that didn't succeed itself: a class whose {@code @BeforeAll} or
+     * {@code @AfterAll} threw, a template whose arguments couldn't be made, an engine that
+     * failed. JUnit reports no events for the tests below it that it never started, so they're
+     * counted here: below a failed container as not run, below an aborted one (an assumption
+     * failing in {@code @BeforeAll}) as aborted, like an aborted test.
+     */
+    private void containerFinished(TestIdentifier container, TestExecutionResult result) {
+        if (container.isTest() || result.getStatus() == TestExecutionResult.Status.SUCCESSFUL) {
+            return;
+        }
+        TestPlan plan = testPlan;
+        Set<TestIdentifier> descendants = plan != null ? plan.getDescendants(container) : Collections.<TestIdentifier>emptySet();
+        List<TestIdentifier> notRun = testsNotRun(container, descendants, accountedTests);
+        ProbeRecorder recorder = ProbeRecorder.getInstance();
+        if (result.getStatus() == TestExecutionResult.Status.FAILED) {
+            recorder.recordContainerFailed(result.getThrowable().orElse(null), notRun.size());
+        } else {
+            for (TestIdentifier test : notRun) {
+                recorder.recordTestAborted(engineIdOf(test));
+            }
+        }
+    }
+
+    /**
+     * The tests below a container that neither started nor were counted below another one,
+     * counted like {@link #skippedTests}: a template without invocations stands for one test.
+     * Adds them to {@code accounted}.
+     */
+    static List<TestIdentifier> testsNotRun(TestIdentifier container, Collection<TestIdentifier> descendants,
+            Set<String> accounted) {
+        List<TestIdentifier> notRun = new ArrayList<>();
+        for (TestIdentifier test : skippedTests(container, descendants)) {
+            if (accounted.add(test.getUniqueId())) {
+                notRun.add(test);
+            }
+        }
+        return notRun;
     }
 
     /**

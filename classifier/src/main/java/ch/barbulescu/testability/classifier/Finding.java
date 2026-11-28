@@ -12,6 +12,10 @@ public enum Finding {
     EMBEDDED_DATABASE("embedded-database"),
     /** {@code spring.embeddedKafkaClasses}: an in-process broker instead of the one production uses. */
     EMBEDDED_KAFKA("embedded-kafka"),
+    /** {@code spring.transactionalTestClasses}: a rollback hides what only happens at commit. */
+    ROLLED_BACK_TRANSACTIONS("rolled-back-transactions"),
+    /** {@code spring.commitTestClasses}: test data stays behind for the tests after them. */
+    COMMITTING_TESTS("committing-tests"),
     /** {@code spring.contextsLoaded}: each distinct test configuration costs a full context load. */
     MANY_CONTEXTS("many-contexts"),
     /** {@code spring.dirtiesContextClasses} and {@code dirtiesContextMethods}: contexts thrown away. */
@@ -28,8 +32,16 @@ public enum Finding {
     LENIENT_MOCKS("lenient-mocks"),
     /** {@code mocking.testsUsingSpies}. */
     SPIES("spies"),
+    /** {@code onClasspath.powermock}: mocking statics, constructors and finals by rewriting classes. */
+    POWERMOCK("powermock"),
     /** {@code mocking.testsVerifyingNoMoreInteractions}: tests that break on any new call. */
     PINNED_INTERACTIONS("pinned-interactions"),
+    /** {@code tests.code.withoutAssertions}: tests that pass whatever the code returns. */
+    NO_ASSERTIONS("no-assertions"),
+    /** {@code tests.code.sleeping}: tests that wait a fixed time instead of for a condition. */
+    SLEEPING_TESTS("sleeping-tests"),
+    /** {@code tests.code.readingClock} and {@code unseededRandom}: inputs that change on every run. */
+    NONDETERMINISTIC_INPUTS("nondeterministic-inputs"),
     /** {@code tests.fixedOrderClasses}: tests that likely depend on each other. */
     FIXED_ORDER("fixed-order"),
     /** {@code tests.byDuration}: tests that take over a second each. */

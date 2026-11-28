@@ -39,6 +39,11 @@ public final class ProbeRecorder {
     private final AtomicInteger assertionFailures = new AtomicInteger();
     private final AtomicInteger errorFailures = new AtomicInteger();
     private final Map<String, AtomicInteger> failuresByType = new ConcurrentHashMap<>();
+    // Containers (a class, a template, an engine) that failed themselves, and the tests that
+    // never ran because of it: a failing @BeforeAll reports no events for the tests below it.
+    private final AtomicInteger failedContainers = new AtomicInteger();
+    private final AtomicInteger testsNotRun = new AtomicInteger();
+    private final Map<String, AtomicInteger> containerFailuresByType = new ConcurrentHashMap<>();
     private final AtomicLong startNanos = new AtomicLong(-1);
     private final AtomicLong durationMs = new AtomicLong();
     private final AtomicInteger fixedOrderClasses = new AtomicInteger();
@@ -47,6 +52,13 @@ public final class ProbeRecorder {
     private final AtomicInteger repeatedTestMethods = new AtomicInteger();
     private final AtomicInteger timeoutClasses = new AtomicInteger();
     private final AtomicInteger timeoutMethods = new AtomicInteger();
+    // Facts read from the bytecode of finished Jupiter and JUnit 4 tests.
+    private final AtomicInteger testsScanned = new AtomicInteger();
+    private final AtomicInteger testsWithoutAssertions = new AtomicInteger();
+    private final AtomicInteger sleepingTests = new AtomicInteger();
+    private final AtomicInteger awaitingTests = new AtomicInteger();
+    private final AtomicInteger clockReadingTests = new AtomicInteger();
+    private final AtomicInteger unseededRandomTests = new AtomicInteger();
     // Finished tests by where they sit, from the segments of their unique IDs.
     private final AtomicInteger parameterizedTests = new AtomicInteger();
     private final AtomicInteger dynamicTests = new AtomicInteger();
@@ -62,6 +74,9 @@ public final class ProbeRecorder {
     private final AtomicBoolean parallelEnabled = new AtomicBoolean(false);
     private final AtomicReference<String> parallelModeDefault = new AtomicReference<>();
     private final AtomicInteger maxConcurrentTests = new AtomicInteger();
+
+    // A test class that ran declares a WireMock server, or a test called WireMock.
+    private final AtomicBoolean wireMockUsed = new AtomicBoolean(false);
 
     // Spring test-class adapter
     private final AtomicBoolean springAdapterUsed = new AtomicBoolean(false);
@@ -82,6 +97,8 @@ public final class ProbeRecorder {
     private final AtomicInteger serviceConnectionClasses = new AtomicInteger();
     private final AtomicInteger dynamicPropertySourceClasses = new AtomicInteger();
     private final AtomicInteger embeddedKafkaClasses = new AtomicInteger();
+    private final AtomicInteger transactionalTestClasses = new AtomicInteger();
+    private final AtomicInteger commitTestClasses = new AtomicInteger();
 
     // Mock usage per finished test, split by whether its class is a Spring test class
     private final AtomicInteger plainTests = new AtomicInteger();
@@ -186,6 +203,20 @@ public final class ProbeRecorder {
         aborted.incrementAndGet();
     }
 
+    /**
+     * A container that failed itself, such as a class whose {@code @BeforeAll} or {@code @AfterAll}
+     * threw. {@code testsNotRun} are the tests below it that never started, so no other event
+     * counts them. {@code thrown} may be null when the engine reports none.
+     */
+    public void recordContainerFailed(Throwable thrown, int testsNotRun) {
+        failedContainers.incrementAndGet();
+        this.testsNotRun.addAndGet(testsNotRun);
+        if (thrown != null) {
+            containerFailuresByType.computeIfAbsent(thrown.getClass().getName(), key -> new AtomicInteger())
+                    .incrementAndGet();
+        }
+    }
+
     public void recordTestSkipped(String engineId) {
         countFor(engineId).incrementAndGet();
         skipped.incrementAndGet();
@@ -243,6 +274,42 @@ public final class ProbeRecorder {
         if ((verificationKinds & TestNodeTracker.VERIFIES_NO_MORE_INTERACTIONS) != 0) {
             testsVerifyingNoMoreInteractions.incrementAndGet();
         }
+    }
+
+    /**
+     * A finished test whose bytecode was read. {@code asserts} is false when it calls no
+     * assertion, verification or other check, so it can only fail by throwing.
+     */
+    public void recordTestCode(boolean asserts) {
+        testsScanned.incrementAndGet();
+        if (!asserts) {
+            testsWithoutAssertions.incrementAndGet();
+        }
+    }
+
+    /** A test whose code calls {@code Thread.sleep} or {@code TimeUnit.sleep}: it waits a fixed time. */
+    public void recordSleepingTest() {
+        sleepingTests.incrementAndGet();
+    }
+
+    /** A test whose code reads the system clock, so it sees another time on every run. */
+    public void recordClockReadingTest() {
+        clockReadingTests.incrementAndGet();
+    }
+
+    /** A test whose code uses randomness without a seed, so it gets other values on every run. */
+    public void recordUnseededRandomTest() {
+        unseededRandomTests.incrementAndGet();
+    }
+
+    /** A test class that starts a WireMock server for its tests, or a test whose code calls WireMock. */
+    public void recordWireMockUsed() {
+        wireMockUsed.set(true);
+    }
+
+    /** A test whose code calls Awaitility: it waits for a condition. */
+    public void recordAwaitingTest() {
+        awaitingTests.incrementAndGet();
     }
 
     /** A count of 0 isn't in any bucket. */
@@ -388,6 +455,20 @@ public final class ProbeRecorder {
         }
     }
 
+    /**
+     * Whether one Spring test class runs its tests in a transaction Spring rolls back
+     * ({@code @Transactional} on the class or a method), and whether it commits instead
+     * ({@code @Commit}, {@code @Rollback(false)}).
+     */
+    public void recordSpringTestClassTransactions(boolean transactional, boolean commits) {
+        if (transactional) {
+            transactionalTestClasses.incrementAndGet();
+        }
+        if (commits) {
+            commitTestClasses.incrementAndGet();
+        }
+    }
+
     /** Called once per distinct application context; plain means not started by Spring Boot. */
     public void recordSpringContextLoaded(boolean plain) {
         springAdapterUsed.set(true);
@@ -519,6 +600,7 @@ public final class ProbeRecorder {
         writer.name("workerId").value(workerId);
         writer.name("buildTool").value(safely(BuildTool::detect, "UNKNOWN"));
         writer.name("runner").value(this.<String>safely(Runner::detect, null));
+        writer.name("mavenPlugin").value(this.<String>safely(MavenPlugin::detect, null));
 
         writer.name("jvm").beginObject();
         writer.name("javaVersion").value(System.getProperty("java.version"));
@@ -541,6 +623,7 @@ public final class ProbeRecorder {
 
         writer.name("used").beginObject();
         writer.name("testcontainers").value(safely(TestcontainersUsage::dockerClientCreated, false));
+        writer.name("wiremock").value(wireMockUsed.get());
         writer.endObject();
 
         Map<String, Boolean> coverage = safely(CoverageTool::detect, Collections.emptyMap());
@@ -570,6 +653,15 @@ public final class ProbeRecorder {
             }
             writer.endObject();
             writer.endObject();
+            writer.name("failedContainers").beginObject();
+            writer.name("count").value(failedContainers.get());
+            writer.name("testsNotRun").value(testsNotRun.get());
+            writer.name("byType").beginObject();
+            for (Map.Entry<String, AtomicInteger> entry : new TreeMap<>(containerFailuresByType).entrySet()) {
+                writer.name(entry.getKey()).value(entry.getValue().get());
+            }
+            writer.endObject();
+            writer.endObject();
             writer.name("durationMs").value(durationMs.get());
             writer.name("fixedOrderClasses").value(fixedOrderClasses.get());
             writer.name("flakyTests").value(flakyTests.get());
@@ -581,6 +673,14 @@ public final class ProbeRecorder {
             writer.name("parameterized").value(parameterizedTests.get());
             writer.name("dynamic").value(dynamicTests.get());
             writer.name("nested").value(nestedTests.get());
+            writer.endObject();
+            writer.name("code").beginObject();
+            writer.name("scanned").value(testsScanned.get());
+            writer.name("withoutAssertions").value(testsWithoutAssertions.get());
+            writer.name("sleeping").value(sleepingTests.get());
+            writer.name("awaiting").value(awaitingTests.get());
+            writer.name("readingClock").value(clockReadingTests.get());
+            writer.name("unseededRandom").value(unseededRandomTests.get());
             writer.endObject();
             writer.name("byTag").beginObject();
             for (Map.Entry<String, AtomicInteger> entry : new TreeMap<>(testsByTag).entrySet()) {
@@ -651,6 +751,8 @@ public final class ProbeRecorder {
             writer.name("serviceConnectionClasses").value(serviceConnectionClasses.get());
             writer.name("dynamicPropertySourceClasses").value(dynamicPropertySourceClasses.get());
             writer.name("embeddedKafkaClasses").value(embeddedKafkaClasses.get());
+            writer.name("transactionalTestClasses").value(transactionalTestClasses.get());
+            writer.name("commitTestClasses").value(commitTestClasses.get());
             writer.endObject();
         }
 

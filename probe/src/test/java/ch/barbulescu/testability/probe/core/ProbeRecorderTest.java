@@ -103,6 +103,29 @@ class ProbeRecorderTest {
         assertFalse(json.contains("secret-"), "messages must never reach the report:\n" + json);
     }
 
+    /** Thrown only by this test, like {@link RecorderTestBreakage}. */
+    static final class RecorderContainerBreakage extends RuntimeException {
+        RecorderContainerBreakage(String message) {
+            super(message);
+        }
+    }
+
+    @Test
+    void failedContainersAreCountedByThrownTypeWithoutTheirMessages() {
+        ProbeRecorder recorder = ProbeRecorder.getInstance();
+        recorder.recordTestPlanStarted();
+        recorder.recordContainerFailed(new RecorderContainerBreakage("secret-container-message"), 2);
+        recorder.recordContainerFailed(null, 0);
+
+        AtomicReference<String> report = new AtomicReference<>();
+        recorder.writeReport((fileName, json) -> report.set(json));
+
+        String json = report.get();
+        assertTrue(json.contains("\"failedContainers\":{\"count\":"), json);
+        assertTrue(json.contains("\"" + RecorderContainerBreakage.class.getName() + "\":1"), json);
+        assertFalse(json.contains("secret-"), "messages must never reach the report:\n" + json);
+    }
+
     @Test
     void testShapesAndTagsAreCounted() {
         ProbeRecorder recorder = ProbeRecorder.getInstance();

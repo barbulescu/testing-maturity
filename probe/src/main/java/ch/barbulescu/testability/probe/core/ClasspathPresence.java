@@ -27,6 +27,11 @@ public final class ClasspathPresence {
                         || isPresent(loader, "com.github.tomakehurst.wiremock.junit5.WireMockExtension"));
         presence.put("mockito", isPresent(loader, "org.mockito.Mockito"));
         presence.put("mockk", isPresent(loader, "io.mockk.MockKGateway"));
+        // Mock libraries whose mocks the probe doesn't count, and PowerMock, which rewrites
+        // classes to mock statics, constructors and finals, on top of EasyMock or Mockito.
+        presence.put("easymock", isPresent(loader, "org.easymock.EasyMock"));
+        presence.put("jmockit", isPresent(loader, "mockit.Expectations"));
+        presence.put("powermock", isPresent(loader, "org.powermock.core.MockRepository"));
         presence.put("springBoot", isPresent(loader, "org.springframework.boot.SpringApplication"));
         // In-process stand-ins for real infrastructure. Present only says a test COULD run
         // against them instead of the database or broker production uses.

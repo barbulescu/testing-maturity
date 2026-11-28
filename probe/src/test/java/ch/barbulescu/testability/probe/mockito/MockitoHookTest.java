@@ -206,7 +206,7 @@ class MockitoHookTest {
                 tracker.verificationKinds(node));
     }
 
-    /** Why NoMoreInteractionsDetector reads bytecode: Mockito tells no listener about these. */
+    /** Why TestCodeScanner reads bytecode: Mockito tells no listener about these. */
     @Test
     void verifyNoMoreInteractionsReachesNoListener() {
         String node = start("noMore");

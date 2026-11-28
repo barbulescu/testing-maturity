@@ -15,11 +15,14 @@ final class SpringTestClassFacts {
     final boolean serviceConnection;
     final boolean dynamicPropertySource;
     final boolean embeddedKafka;
+    /** Tests run in a transaction Spring rolls back, unless {@link #commits}. */
+    final boolean transactional;
+    final boolean commits;
 
     SpringTestClassFacts(boolean junit4, boolean bootTest, boolean sliceTest, int mockBeanFields, int spyBeanFields,
             boolean dirtiesContextClass, int dirtiesContextMethods, String webEnvironment,
             boolean testDatabaseReplaced, boolean serviceConnection, boolean dynamicPropertySource,
-            boolean embeddedKafka) {
+            boolean embeddedKafka, boolean transactional, boolean commits) {
         this.junit4 = junit4;
         this.bootTest = bootTest;
         this.sliceTest = sliceTest;
@@ -32,5 +35,7 @@ final class SpringTestClassFacts {
         this.serviceConnection = serviceConnection;
         this.dynamicPropertySource = dynamicPropertySource;
         this.embeddedKafka = embeddedKafka;
+        this.transactional = transactional;
+        this.commits = commits;
     }
 }

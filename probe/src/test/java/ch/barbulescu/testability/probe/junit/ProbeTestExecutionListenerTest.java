@@ -11,7 +11,9 @@ import org.junit.platform.launcher.TestIdentifier;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -49,6 +51,36 @@ class ProbeTestExecutionListenerTest {
     @Test
     void skippedClassWithoutTestsCountsNothing() {
         assertEquals(Collections.emptyList(), ProbeTestExecutionListener.skippedTests(classIdentifier(), Collections.emptySet()));
+    }
+
+    @Test
+    void failedClassCountsTheTestsThatNeverStarted() {
+        TestIdentifier one = identifier("method", "one()", TestDescriptor.Type.TEST, MethodSource.from("demo.SomeTest", "one"));
+        TestIdentifier two = identifier("method", "two()", TestDescriptor.Type.TEST, MethodSource.from("demo.SomeTest", "two"));
+        Set<String> accounted = new HashSet<>(Collections.singleton(one.getUniqueId()));
+
+        List<TestIdentifier> notRun = ProbeTestExecutionListener.testsNotRun(classIdentifier(), Arrays.asList(one, two), accounted);
+
+        assertEquals(Collections.singletonList(two), notRun);
+    }
+
+    @Test
+    void testBelowTwoFailedContainersIsCountedOnce() {
+        TestIdentifier nestedClass = identifier("nested-class", "Inner", TestDescriptor.Type.CONTAINER, ClassSource.from("demo.SomeTest$Inner"));
+        TestIdentifier nestedTest = identifier("method", "two()", TestDescriptor.Type.TEST, MethodSource.from("demo.SomeTest$Inner", "two"));
+        Set<String> accounted = new HashSet<>();
+
+        assertEquals(1, ProbeTestExecutionListener.testsNotRun(nestedClass, Collections.singletonList(nestedTest), accounted).size());
+        assertEquals(0, ProbeTestExecutionListener.testsNotRun(classIdentifier(), Arrays.asList(nestedClass, nestedTest), accounted).size());
+    }
+
+    @Test
+    void failedTemplateWithoutInvocationsCountsAsOneTestNotRun() {
+        TestIdentifier template = identifier("test-template", "parameterized(int)", TestDescriptor.Type.CONTAINER,
+                MethodSource.from("demo.SomeTest", "parameterized", "int"));
+
+        assertEquals(Collections.singletonList(template),
+                ProbeTestExecutionListener.testsNotRun(template, Collections.emptySet(), new HashSet<>()));
     }
 
     private static TestIdentifier classIdentifier() {

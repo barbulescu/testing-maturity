@@ -14,16 +14,20 @@ class ClasspathPresenceTest {
     void detectsWhatIsActuallyOnThisTestClasspath() {
         Map<String, Boolean> presence = ClasspathPresence.detect(getClass().getClassLoader());
 
-        // junit:junit, mockito-core, spring-boot-test and spring-boot-testcontainers are real
-        // test dependencies of the probe module itself, added for its own fixture-based tests.
+        // junit:junit, mockito-core, spring-boot-test, spring-boot-testcontainers and
+        // wiremock-standalone are real test dependencies of the probe module itself, added for
+        // its own fixture-based tests.
         assertTrue(presence.get("junit4"));
         // Surefire adds the Vintage engine to the test classpath because junit:junit is there; Gradle doesn't.
         boolean maven = "MAVEN".equals(System.getProperty("testability.probe.test.buildTool"));
         assertEquals(maven, presence.get("vintage"));
         assertTrue(presence.get("testcontainers"));
-        assertFalse(presence.get("wiremock"));
+        assertTrue(presence.get("wiremock"));
         assertTrue(presence.get("mockito"));
         assertFalse(presence.get("mockk"));
+        assertFalse(presence.get("easymock"));
+        assertFalse(presence.get("jmockit"));
+        assertFalse(presence.get("powermock"));
         assertTrue(presence.get("springBoot"));
         assertFalse(presence.get("h2"));
         assertFalse(presence.get("hsqldb"));
