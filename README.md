@@ -19,7 +19,7 @@ The Gradle root project is named `testability-probe`.
 
 ```
 testing-maturity/
-├── .github/      # GitHub Actions workflows: CI, and releases to Maven Central
+├── .github/      # GitHub Actions workflows (CI, releases to Maven Central) and the Copilot agent and skill that explain reports
 ├── probe/        # the shipped jar: Java 8 bytecode, no runtime dependencies
 │   ├── tests/pom.xml   # Maven only: runs the probe's tests (see "Building with Maven")
 │   └── src/main/java/ch/barbulescu/testability/probe/
@@ -30,7 +30,7 @@ testing-maturity/
 │       └── spring/  # Spring TestExecutionListener + Boot ApplicationListener
 ├── maven-extension/  # shipped too: Maven core extension that adds the probe to every project of a build
 ├── gitlab-component/ # GitLab CI/CD components that add the probe to Maven and Gradle builds (copy to GitLab)
-├── classifier/   # reference CLI that turns a report into a level (not shipped with the probe)
+├── classifier/   # reference CLI that turns reports into a level and findings per module (not shipped with the probe)
 ├── harness/      # runs every example in a container, with and without the probe (not shipped)
 ├── examples/     # standalone projects, one per scenario
 └── scripts/      # check-maven-sync.py: the Maven build must match the Gradle build
@@ -275,22 +275,29 @@ How to read it:
 
 ## Classifier (reference)
 
-`classifier/` is a small CLI that reads reports and prints a level. **Its thresholds are only examples.** The probe doesn't depend on them, so an organization is expected to replace them with its own rules.
+`classifier/` is a small CLI that reads reports and prints a level for each module. **Its rules and thresholds are only examples.** The probe doesn't depend on them, so an organization is expected to replace them with its own.
+
+The levels form one ladder. Each level requires the one before it:
 
 | Level | Meaning |
 |---|---|
 | `LEVEL_0` NO_VISIBILITY | No report, or no tests recorded |
-| `LEVEL_1` TESTS_RUN | Tests ran, but at least one failed, one was flaky, the probe recorded errors, or nothing passed. A failing assumption (`aborted`) isn't a failure |
-| `LEVEL_2` TESTS_PASS_CLEANLY | Tests ran, all passed, and the probe recorded no errors |
-| `LEVEL_3` INTEGRATION_AWARE | Level 2, plus Testcontainers in use (`used.testcontainers`), WireMock on the classpath, or at least one `@SpringBootTest` class |
+| `LEVEL_1` TESTS_RUN | Tests ran, but at least one failed, was flaky or uses a retrying extension (`retryingTestMethods`, which hides flakiness even when the first attempt passed), the probe recorded errors, or nothing passed. A failing assumption (`aborted`) isn't a failure |
+| `LEVEL_2` TESTS_PASS_CLEANLY | Tests ran, all passed, no retrying tests, and the probe recorded no errors |
+| `LEVEL_3` INTEGRATION_AWARE | Level 2, plus Testcontainers in use (`used.testcontainers`), at least one `@SpringBootTest` class, or a Spring test class with `@ServiceConnection` or `@DynamicPropertySource`. WireMock on the classpath doesn't count: like Testcontainers, it's often inherited and never used, and the probe can't tell |
+| `LEVEL_4` PRODUCTION_LIKE | Level 3, plus real infrastructure (`used.testcontainers` or `@ServiceConnection`), and no embedded stand-in for it: `spring.testDatabaseReplacedClasses` and `spring.embeddedKafkaClasses` are 0 |
+| `LEVEL_5` MUTATION_VERIFIED | Level 4, plus a PIT minion report for the same module: the tests are checked against mutated code |
 
 ```bash
 ./gradlew :classifier:installDist
-classifier/build/install/classifier/bin/classifier /path/to/testability-probe-*.json
-# /path/to/testability-probe-4211-a7f3c09e.json: LEVEL_3 (level 2, plus evidence of real integration testing …)
+classifier/build/install/classifier/bin/classifier /path/to/reports/        # a directory, or report files
 ```
 
-The classifier also prints the test styles a report shows, after the level. They say how a module tests, not how well, so they don't change its level:
+### One line per module
+
+The classifier groups the reports by module: the same `moduleDir` in the same `ci.projectPath` at the same `ci.commitSha` (outside CI, `moduleDir` alone). It merges the reports of a module's test JVMs, such as parallel forks, as if one JVM had run all their tests: counts are added up, `max…` fields take the highest value, flags are `true` if any report has them, and lists get every distinct entry. A failure in any fork caps the module at level 1. PIT minion reports are left out of that merge, since their failed tests are killed mutants, and only decide level 5. A single report never reaches level 5, and a module with only minion reports isn't classified. Pass the reports of one pipeline: two pipelines on the same commit would be added up.
+
+After the level, the classifier prints the test styles the module shows. They say how a module tests, not how well, so they don't change its level:
 
 | Style | Shown by |
 |---|---|
@@ -301,17 +308,39 @@ The classifier also prints the test styles a report shows, after the level. They
 | `mutation-testing` | A report from a PIT minion (`"runner": "PITEST"`) |
 | `parameterized`, `dynamic`, `nested` | A count above zero in `tests.style` |
 
+### Findings
+
+Below each module, the classifier lists findings: what the reports show that is worth fixing, with the numbers behind it. Findings don't change the level. They point at different problems, such as slow Spring contexts and brittle mocks, which one ladder can't rank against each other. An organization can still make one of them a level rule.
+
+| Finding | Shown when |
+|---|---|
+| `embedded-database` | `spring.testDatabaseReplacedClasses > 0` |
+| `embedded-kafka` | `spring.embeddedKafkaClasses > 0` |
+| `many-contexts` | `spring.contextsLoaded` is 4 or more, with the average load time from `contextLoadMs` |
+| `dirties-context` | `spring.dirtiesContextClasses` or `dirtiesContextMethods` above 0 |
+| `many-mock-beans` | `spring.mockBeanFields` is at least 3 per Spring test class (`spring.testClasses`) |
+| `many-mocks` | Tests with 6 or more mocks (`testsByMockCount` `6-9` and `10+`), with `maxMocksPerTest` |
+| `static-mocks`, `deep-stubs`, `lenient-mocks`, `spies` | `testsUsingStaticMocks`, `testsUsingDeepStubs`, `testsUsingLenientMocks`, `testsUsingSpies` above 0 |
+| `pinned-interactions` | `testsVerifyingNoMoreInteractions > 0` |
+| `fixed-order` | `tests.fixedOrderClasses > 0` |
+| `slow-tests` | Tests over 1 s (`byDuration` `1s-10s` and `10s+`), with `maxTestDurationMs` |
+| `disabled-tests` | `tests.skipped > 0` |
+| `junit4` | `spring.junit4Classes` or `tests.byEngine.junit-vintage` above 0 |
+| `outdated-spring-boot` | `versions.springBoot` below 3 |
+| `coverage-not-measured` | `coverage.jacoco` is `false` |
+
 ```
-/path/to/testability-probe-4211-a7f3c09e.json: LEVEL_2 (tests ran, all passed, …) styles: property-based parameterized nested
+group/payments:services/payments @abc12345 (3 reports, 1 from PIT): LEVEL_3 (level 2, plus evidence of real integration testing …) styles: mutation-testing parameterized nested
+  embedded-database: 2 test classes on an embedded database instead of the configured one
+  many-contexts: 6 contexts loaded, 24600 ms in all, ~4100 ms each
+  pinned-interactions: 3 tests checking that no other calls happened
 ```
 
-A PIT minion's report gets no level, since its failed tests are killed mutants:
-
 ```
-/path/to/testability-probe-4212-0b1d9e44.json: not classified (a PIT minion's report: its failed tests are killed mutants) styles: mutation-testing
+/work (2 reports, 2 from PIT): not classified (only PIT minion reports: their failed tests are killed mutants) styles: mutation-testing
 ```
 
-The classifier looks at one report at a time. To find modules that produced no report at all, compare against a list of all services (see below).
+The classifier only sees the reports it's given. To find modules that produced no report at all, compare against a list of all services (see below).
 
 ## Blind spots
 
@@ -355,7 +384,7 @@ Each directory under `examples/` is a standalone project that uses the tooling o
 | `gradle-java17-custom-listeners` | `@TestExecutionListeners` replaces the defaults: `spring` section absent, `tests` section present |
 | `maven-java17-surefire-rerun` | Flaky tests: Surefire's `rerunFailingTestsCount` reruns a test that failed once in a second plan, and JUnit Pioneer's `@RetryingTest` and rerunner-jupiter's `@RepeatedIfExceptionsTest` retry an attempt that failed. All three count as flaky; a `@RepeatedTest` that always passes doesn't |
 | `gradle-java17-test-retry` | Blind spot: Gradle's test-retry plugin reruns the failed test in a new JVM. Two reports, one with the failure and one with the pass, and no flaky test in either |
-| `maven-java17-pitest`, `gradle-java17-pitest` | PIT after the tests, with `pitest-maven`'s `mutationCoverage` and with the `info.solidsoft.pitest` Gradle plugin: the test JVM's report is unmarked and classified as before, and the minions' reports, one of them with the killed mutants as failed tests, are marked `"runner": "PITEST"` |
+| `maven-java17-pitest`, `gradle-java17-pitest` | PIT after the tests, with `pitest-maven`'s `mutationCoverage` and with the `info.solidsoft.pitest` Gradle plugin: the test JVM's report is unmarked and classified as before, and the minions' reports, one of them with the killed mutants as failed tests, are marked `"runner": "PITEST"`. Taken together, the module shows mutation testing and stays at level 2, since PIT only lifts a module at level 4 |
 | `maven-java17-forkcount0-multimodule` | Tests run inside the Maven JVM: one report per module, each with the correct `moduleDir` |
 | `gradle-java17-parallel-execution` | Jupiter's parallel execution enabled in `junit-platform.properties`, methods concurrent: three tests that wait at a barrier for each other run at once |
 | `gradle-java17-parallel-forks` | `maxParallelForks = 2`: two reports for the same module with different `workerId`s |
@@ -405,7 +434,7 @@ The Maven build mirrors the Gradle build: same coordinates, dependency versions,
 ./mvnw verify -DskipHarness      # also builds the harness and publishes the probe to target/probe-repo
 ./mvnw verify                    # everything, including every example in containers
 ./mvnw verify -pl harness -am -Dtest=GradleJava17MockingTest -Dsurefire.failIfNoSpecifiedTests=false   # a single example
-./mvnw -pl classifier compile exec:java -Dexec.args="/path/to/testability-probe-1.json"
+./mvnw -pl classifier compile exec:java -Dexec.args="/path/to/reports/"
 ```
 
 Differences from Gradle:
