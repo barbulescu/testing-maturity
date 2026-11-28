@@ -17,6 +17,8 @@ final class TestCallKinds {
     static final int SLEEPS = 1 << 2;
     /** Awaitility: waiting for a condition. */
     static final int AWAITS = 1 << 3;
+    /** WireMock: stubbing, verifying or starting a server, under its old and new package names. */
+    static final int USES_WIREMOCK = 1 << 4;
 
     /** A class (or package, with a trailing slash) and a method name prefix; null matches every method. */
     private static final class Rule {
@@ -108,6 +110,9 @@ final class TestCallKinds {
         }
         if (call.owner.startsWith("org/awaitility/")) {
             kinds |= AWAITS;
+        }
+        if (call.owner.startsWith("com/github/tomakehurst/wiremock/") || call.owner.startsWith("org/wiremock/")) {
+            kinds |= USES_WIREMOCK;
         }
         return kinds;
     }

@@ -1,5 +1,7 @@
 package ch.barbulescu.testability.harness;
 
+import ch.barbulescu.testability.classifier.Classifier;
+import ch.barbulescu.testability.classifier.Level;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -19,7 +21,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code @Testcontainers(disabledWithoutDocker = true)} skips that test
  * class rather than needing Docker-in-Docker. That same skip is why
  * {@code used.testcontainers} is false: Testcontainers looked for Docker,
- * found none, and never created a client.
+ * found none, and never created a client. WireMock, in contrast, is used:
+ * one class registers its extension in a field, another through
+ * {@code @WireMockTest}, so {@code used.wiremock} is true and the module is
+ * integration-aware, though not production-like.
  */
 class GradleJava17Boot3TcWiremockTest {
 
@@ -52,6 +57,8 @@ class GradleJava17Boot3TcWiremockTest {
         JsonNode expected = objectMapper.readTree(exampleDir.resolve("expected.json").toFile());
         JsonNode report = objectMapper.readTree(probeRun.reports.get(0));
         JsonSubset.assertSubset(expected, report, "$");
+        assertEquals(Level.INTEGRATION_AWARE, Classifier.classify(report),
+                "WireMock in use must count as integration testing:\n" + report);
     }
 
     private String gradleCommand(boolean withProbe) {

@@ -113,10 +113,11 @@ public final class Classifier {
     }
 
     private static boolean isIntegrationAware(JsonNode report) {
-        // Testcontainers on the classpath is often inherited from a parent POM and never used,
-        // so only a test that made it talk to Docker counts. WireMock has no such signal, and
-        // its presence alone says just as little, so it doesn't count.
-        if (usesRealInfrastructure(report)) {
+        // Testcontainers and WireMock on the classpath are often inherited from a parent POM and
+        // never used, so only a test that made Testcontainers talk to Docker counts, and a test
+        // class that started a WireMock server or a test that called it. WireMock stands in for
+        // a remote service, so it doesn't count as real infrastructure for the next level.
+        if (usesRealInfrastructure(report) || report.path("used").path("wiremock").asBoolean(false)) {
             return true;
         }
         JsonNode spring = report.path("spring");

@@ -136,6 +136,9 @@ public final class ProbeTestExecutionListener implements TestExecutionListener {
         if (TimeoutDetector.hasTimeout(testClass)) {
             ProbeRecorder.getInstance().recordTimeoutClass();
         }
+        if (WireMockDetector.declaresWireMock(testClass)) {
+            ProbeRecorder.getInstance().recordWireMockUsed();
+        }
     }
 
     /**
@@ -289,6 +292,9 @@ public final class ProbeTestExecutionListener implements TestExecutionListener {
                 if ((codeKinds & TestCallKinds.AWAITS) != 0) {
                     recorder.recordAwaitingTest();
                 }
+            }
+            if (scanned && (codeKinds & TestCallKinds.USES_WIREMOCK) != 0) {
+                recorder.recordWireMockUsed();
             }
         });
         Safe.run(() -> {

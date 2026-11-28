@@ -42,7 +42,7 @@ If you can't run it, apply the rules below by hand, the same way.
 4. **Merge the remaining reports of a module** as if one JVM had run all their tests:
    - counts are added up (`tests.succeeded`, `spring.contextsLoaded`, `mocking.testsUsingSpies`, every bucket of `byDuration` and `testsByMockCount`, …)
    - fields whose name starts with `max` take the highest value (`maxConcurrentTests`, `maxMocksPerTest`, `maxTestDurationMs`, `bootStarts.maxDurationMs`)
-   - flags are `true` if any report has them (`used.testcontainers`, `onClasspath.*`, `coverage.jacoco`)
+   - flags are `true` if any report has them (`used.testcontainers`, `used.wiremock`, `onClasspath.*`, `coverage.jacoco`)
    - lists get every distinct entry (`probeErrors`, `bootStarts.failureRootCauses`)
    - anything else (CI context, versions, build tool) comes from the first report that has it
 5. **Watch for Gradle's test-retry plugin.** It reruns failed tests in a **new JVM**, so neither report counts a flaky test. Two reports for one module in one job (`ci.jobId`), where one has `tests.failed > 0`, and the build passed, mean a retry: treat it as a flaky test. You can't tell it apart from a failing parallel fork without the build's outcome, so ask.
@@ -56,7 +56,7 @@ The levels form one ladder; each requires the one before it. Use these unless th
 | `LEVEL_0` NO_VISIBILITY | No report, no `tests` section, or zero tests recorded (`succeeded + failed + skipped + aborted == 0`). Also a module with only PIT minion reports: nothing shows the build's own tests |
 | `LEVEL_1` TESTS_RUN | Tests ran, but `tests.failed > 0`, `tests.failedContainers.count > 0`, `tests.flakyTests > 0`, `tests.retryingTestMethods > 0`, `probeErrors` not empty, or `tests.succeeded == 0` |
 | `LEVEL_2` TESTS_PASS_CLEANLY | Tests ran, all passed, no retrying tests, no probe errors. `aborted` (failing assumptions) isn't a failure |
-| `LEVEL_3` INTEGRATION_AWARE | Level 2, plus `used.testcontainers`, `spring.bootTestClasses > 0`, `spring.serviceConnectionClasses > 0` or `spring.dynamicPropertySourceClasses > 0`. `onClasspath.wiremock` alone doesn't count |
+| `LEVEL_3` INTEGRATION_AWARE | Level 2, plus `used.testcontainers`, `spring.bootTestClasses > 0`, `spring.serviceConnectionClasses > 0`, `spring.dynamicPropertySourceClasses > 0` or `used.wiremock`. `onClasspath.wiremock` alone doesn't count |
 | `LEVEL_4` PRODUCTION_LIKE | Level 3, plus real infrastructure (`used.testcontainers` or `spring.serviceConnectionClasses > 0`), and `spring.testDatabaseReplacedClasses == 0` and `spring.embeddedKafkaClasses == 0` |
 | `LEVEL_5` MUTATION_VERIFIED | Level 4, plus at least one PIT minion report for the module. A single report can never reach it |
 
@@ -94,7 +94,7 @@ You may also point out signals the classifier doesn't report, when the numbers s
 
 ## Interpretation rules that are easy to get wrong
 
-- `onClasspath.*` means **present**, not used. Testcontainers and WireMock are often inherited from a parent POM. Only `used.testcontainers` shows that Testcontainers talked to Docker. It stays `false` when `@Testcontainers(disabledWithoutDocker = true)` found no Docker: then look at `tests.skipped`.
+- `onClasspath.*` means **present**, not used. Testcontainers and WireMock are often inherited from a parent POM. Only `used.testcontainers` shows that Testcontainers talked to Docker. It stays `false` when `@Testcontainers(disabledWithoutDocker = true)` found no Docker: then look at `tests.skipped`. `used.wiremock` shows that a test class that ran declared a WireMock server, or that a test called WireMock. WireMock stands in for a remote service, so it counts for level 3, not level 4.
 - A missing section means its adapter never ran, not that its counts are zero. No `spring` section can mean a custom `@TestExecutionListeners` replaced Spring's defaults. No `tests` section under Surefire's JUnit 4 provider means the JUnit Platform never ran.
 - If `mocking.mockitoObserved` and `mocking.mockkObserved` are both `false`, every mock count is meaningless. If `mockitoVerificationsObserved` is `false` (Mockito older than `VerificationListener`), `testsVerifyingInteractions` misses plain `verify` calls. EasyMock and JMockit aren't seen at all.
 - Mock counts are best effort: mocks created on another thread aren't counted, and a mock defined in a `@TestConfiguration` counts only for the first class that loads that context.
@@ -155,7 +155,7 @@ Bring up only the signals that are present, and quote the numbers ("7 of 12 Spri
 - **`embedded-kafka`.** Prefer the Testcontainers Kafka module (`KafkaContainer` with `@ServiceConnection`), which runs the broker version production uses.
 - **`onClasspath.embeddedMongo`** (Flapdoodle). Same reasoning: `MongoDBContainer`.
 - **`bootTestsByWebEnvironment` all `MOCK`.** No test goes through a real HTTP server, so serialization, filters, security and error handling over the wire are only partly tested. Add a few `@SpringBootTest(webEnvironment = RANDOM_PORT)` tests for the critical endpoints, with `TestRestTemplate` or `WebTestClient`.
-- **Outgoing HTTP clients without WireMock.** Test the clients against WireMock (or OkHttp's MockWebServer), including timeouts and error responses.
+- **Outgoing HTTP clients without WireMock** (`used.wiremock` false). Test the clients against WireMock (or OkHttp's MockWebServer), including timeouts and error responses. `onClasspath.wiremock` true with `used.wiremock` false means the dependency is there but no test starts a server: use it or remove it.
 - **From level 4 to 5.** Add PIT (`pitest-maven` with `pitest-junit5-plugin`, or the `info.solidsoft.pitest` Gradle plugin), starting with the core domain packages (`targetClasses`) to keep it fast.
 
 ### Spring test cost

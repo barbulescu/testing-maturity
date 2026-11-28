@@ -51,6 +51,13 @@ class TestCallKindsTest {
     }
 
     @Test
+    void wireMockCallsUseWireMock() {
+        assertKinds(TestCallKinds.USES_WIREMOCK, "com/github/tomakehurst/wiremock/client/WireMock", "stubFor");
+        assertKinds(TestCallKinds.USES_WIREMOCK | TestCallKinds.ASSERTS, "com/github/tomakehurst/wiremock/client/WireMock", "verify");
+        assertKinds(TestCallKinds.USES_WIREMOCK, "org/wiremock/spring/InjectWireMock", "value");
+    }
+
+    @Test
     void noMoreInteractionsPinsAndAsserts() {
         assertKinds(TestCallKinds.VERIFIES_NO_MORE_INTERACTIONS | TestCallKinds.ASSERTS,
                 "org/mockito/Mockito", "verifyNoMoreInteractions");

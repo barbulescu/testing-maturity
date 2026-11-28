@@ -60,6 +60,13 @@ class ClassifierTest {
     }
 
     @Test
+    void wireMockInUseIsIntegrationAwareButNotProductionLike() throws IOException {
+        assertEquals(Level.INTEGRATION_AWARE, Classifier.classify(json(
+                "{\"tests\":{\"succeeded\":3,\"failed\":0,\"skipped\":0},"
+                        + "\"onClasspath\":{\"wiremock\":true},\"used\":{\"wiremock\":true},\"probeErrors\":[]}")));
+    }
+
+    @Test
     void testcontainersUseWithoutStandInsIsLevelFour() throws IOException {
         assertEquals(Level.PRODUCTION_LIKE, Classifier.classify(json(
                 "{\"tests\":{\"succeeded\":1,\"failed\":0,\"skipped\":0},"

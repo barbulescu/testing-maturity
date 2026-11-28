@@ -73,6 +73,9 @@ public final class ProbeRecorder {
     private final AtomicReference<String> parallelModeDefault = new AtomicReference<>();
     private final AtomicInteger maxConcurrentTests = new AtomicInteger();
 
+    // A test class that ran declares a WireMock server, or a test called WireMock.
+    private final AtomicBoolean wireMockUsed = new AtomicBoolean(false);
+
     // Spring test-class adapter
     private final AtomicBoolean springAdapterUsed = new AtomicBoolean(false);
     private final AtomicInteger springTestClasses = new AtomicInteger();
@@ -283,6 +286,11 @@ public final class ProbeRecorder {
     /** A test whose code calls {@code Thread.sleep} or {@code TimeUnit.sleep}: it waits a fixed time. */
     public void recordSleepingTest() {
         sleepingTests.incrementAndGet();
+    }
+
+    /** A test class that starts a WireMock server for its tests, or a test whose code calls WireMock. */
+    public void recordWireMockUsed() {
+        wireMockUsed.set(true);
     }
 
     /** A test whose code calls Awaitility: it waits for a condition. */
@@ -586,6 +594,7 @@ public final class ProbeRecorder {
 
         writer.name("used").beginObject();
         writer.name("testcontainers").value(safely(TestcontainersUsage::dockerClientCreated, false));
+        writer.name("wiremock").value(wireMockUsed.get());
         writer.endObject();
 
         Map<String, Boolean> coverage = safely(CoverageTool::detect, Collections.emptyMap());

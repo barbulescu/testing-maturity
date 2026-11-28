@@ -15,6 +15,9 @@
       "awaiting": 1
     }
   },
+  "used": {
+    "wiremock": false
+  },
   "mocking": {
     "testsVerifyingInteractions": 1
   },
