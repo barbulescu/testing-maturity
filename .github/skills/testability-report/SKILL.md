@@ -54,7 +54,7 @@ The levels form one ladder; each requires the one before it. Use these unless th
 | Level | Condition |
 |---|---|
 | `LEVEL_0` NO_VISIBILITY | No report, no `tests` section, or zero tests recorded (`succeeded + failed + skipped + aborted == 0`). Also a module with only PIT minion reports: nothing shows the build's own tests |
-| `LEVEL_1` TESTS_RUN | Tests ran, but `tests.failed > 0`, `tests.flakyTests > 0`, `tests.retryingTestMethods > 0`, `probeErrors` not empty, or `tests.succeeded == 0` |
+| `LEVEL_1` TESTS_RUN | Tests ran, but `tests.failed > 0`, `tests.failedContainers.count > 0`, `tests.flakyTests > 0`, `tests.retryingTestMethods > 0`, `probeErrors` not empty, or `tests.succeeded == 0` |
 | `LEVEL_2` TESTS_PASS_CLEANLY | Tests ran, all passed, no retrying tests, no probe errors. `aborted` (failing assumptions) isn't a failure |
 | `LEVEL_3` INTEGRATION_AWARE | Level 2, plus `used.testcontainers`, `spring.bootTestClasses > 0`, `spring.serviceConnectionClasses > 0` or `spring.dynamicPropertySourceClasses > 0`. `onClasspath.wiremock` alone doesn't count |
 | `LEVEL_4` PRODUCTION_LIKE | Level 3, plus real infrastructure (`used.testcontainers` or `spring.serviceConnectionClasses > 0`), and `spring.testDatabaseReplacedClasses == 0` and `spring.embeddedKafkaClasses == 0` |
@@ -100,6 +100,7 @@ You may also point out signals the classifier doesn't report, when the numbers s
 - `coverage.jacoco` says whether JaCoCo's agent reached the test JVM, not how much code is covered. The percentages are in the build's own JaCoCo report.
 - `spring.contextsLoaded` counts distinct contexts, not test classes. `contextLoadMs / contextsLoaded` is the average cost of each extra context. A context that failed to load isn't counted or timed.
 - `tests.failures.assertion` means a test caught a problem. `tests.failures.error` means the test or its environment broke before it could check anything. A Spring context that fails to load shows up as `java.lang.IllegalStateException` for every test that needed it, and with Boot its root cause is in `bootStarts.failureRootCauses`.
+- `tests.failedContainers.count` counts classes (or templates, or engines) that failed themselves, typically in `@BeforeAll`/`@BeforeClass`. Their tests never started and are in no other count, not even `failed`: `testsNotRun` says how many. A module can have `failed == 0` and still a whole class that never ran.
 - `tests.aborted` counts failing assumptions and attempts a retrying extension gave up on. It isn't a failure, but many aborted tests mean tests that don't run in that environment.
 - `tests.skipped` counts disabled tests the way the build tool does. A disabled `@ParameterizedTest` counts as one. Tests disabled by commenting them out are invisible.
 - `tests.byDuration` runs from a test's start to its finish, including `@BeforeEach`/`@AfterEach`, but excluding `@BeforeAll` and Spring context loading.
@@ -123,6 +124,7 @@ Bring up only the signals that are present, and quote the numbers ("7 of 12 Spri
   - `java.net.UnknownHostException`, `java.net.ConnectException`, `SocketTimeoutException`: the context reaches a real host at startup. Point it at a container (Testcontainers with `@ServiceConnection` or `@DynamicPropertySource`), at WireMock, or set a test property. Beans that connect eagerly can be made `@Lazy` or moved behind a health check.
   - `BeanCreationException`/`NoSuchBeanDefinitionException` root causes: a missing bean or property in the test configuration, often a slice test that needs an `@Import` or a `@MockitoBean`.
 - **Other `failures.error` types** (`NullPointerException`, `java.nio.file.NoSuchFileException`, …). The test or its setup is broken, or it depends on the machine: files, ports, time zone, locale, environment variables. Make the test bring what it needs (`@TempDir`, random ports, a fixed `Clock`).
+- **`failedContainers.count > 0`.** Class-level setup or cleanup throws: a container or server that doesn't start in `@BeforeAll`, a static resource, a broken `@MethodSource`. `failedContainers.byType` says what was thrown, and `testsNotRun` how many tests that cost. Fix the setup first, since those tests give no signal at all. Move setup that can fail into the tests that need it, or make the missing dependency available.
 - **`failures.assertion > 0`.** Real failures: the build shouldn't be green with them. If the build passed anyway, look for `testFailureIgnore`, `ignoreFailures = true` or `continue-on-error` in CI.
 - **`flakyTests > 0`.** Fix the cause, don't rerun: shared state between tests (static fields, a shared database without cleanup), test order, wall-clock time, concurrency, or waiting with `Thread.sleep`. Surefire's `rerunFailingTestsCount` and Gradle's test-retry plugin keep the build green but leave the flakiness.
 - **`retryingTestMethods > 0`.** `@RetryingTest` (JUnit Pioneer) and `@RepeatedIfExceptionsTest` (rerunner-jupiter) hide flakiness even when the first attempt passes. Remove them once the cause is fixed. `repeatedTestMethods` (`@RepeatedTest`) is fine: it's usually there to catch flakiness.
@@ -210,6 +212,7 @@ When the application's source is in the workspace, search the test sources (`src
 | `disabled-tests` | `@Disabled`, `@Ignore`, `@DisabledIf*`, `disabledWithoutDocker` |
 | `junit4` | `org.junit.Test`, `@RunWith`, `junit-vintage-engine` |
 | retrying tests | `@RetryingTest`, `@RepeatedIfExceptionsTest`, `rerunFailingTestsCount`, `org.gradle.test-retry` |
+| failed containers | `@BeforeAll`, `@AfterAll`, `@BeforeClass`, `@AfterClass`, `@ClassRule`, `@MethodSource` factories, and the class named by `failedContainers.byType` thrown there |
 | context fails to start | the class named by the root cause type, and beans connecting at startup (`@PostConstruct`, `InitializingBean`, `ApplicationRunner`) |
 | coverage not measured | `<argLine>` in Surefire's configuration without `@{argLine}`, `forkCount` |
 

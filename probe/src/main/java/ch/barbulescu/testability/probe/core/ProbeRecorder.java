@@ -39,6 +39,11 @@ public final class ProbeRecorder {
     private final AtomicInteger assertionFailures = new AtomicInteger();
     private final AtomicInteger errorFailures = new AtomicInteger();
     private final Map<String, AtomicInteger> failuresByType = new ConcurrentHashMap<>();
+    // Containers (a class, a template, an engine) that failed themselves, and the tests that
+    // never ran because of it: a failing @BeforeAll reports no events for the tests below it.
+    private final AtomicInteger failedContainers = new AtomicInteger();
+    private final AtomicInteger testsNotRun = new AtomicInteger();
+    private final Map<String, AtomicInteger> containerFailuresByType = new ConcurrentHashMap<>();
     private final AtomicLong startNanos = new AtomicLong(-1);
     private final AtomicLong durationMs = new AtomicLong();
     private final AtomicInteger fixedOrderClasses = new AtomicInteger();
@@ -184,6 +189,20 @@ public final class ProbeRecorder {
     public void recordTestAborted(String engineId) {
         countFor(engineId).incrementAndGet();
         aborted.incrementAndGet();
+    }
+
+    /**
+     * A container that failed itself, such as a class whose {@code @BeforeAll} or {@code @AfterAll}
+     * threw. {@code testsNotRun} are the tests below it that never started, so no other event
+     * counts them. {@code thrown} may be null when the engine reports none.
+     */
+    public void recordContainerFailed(Throwable thrown, int testsNotRun) {
+        failedContainers.incrementAndGet();
+        this.testsNotRun.addAndGet(testsNotRun);
+        if (thrown != null) {
+            containerFailuresByType.computeIfAbsent(thrown.getClass().getName(), key -> new AtomicInteger())
+                    .incrementAndGet();
+        }
     }
 
     public void recordTestSkipped(String engineId) {
@@ -566,6 +585,15 @@ public final class ProbeRecorder {
             writer.name("error").value(errorFailures.get());
             writer.name("byType").beginObject();
             for (Map.Entry<String, AtomicInteger> entry : new TreeMap<>(failuresByType).entrySet()) {
+                writer.name(entry.getKey()).value(entry.getValue().get());
+            }
+            writer.endObject();
+            writer.endObject();
+            writer.name("failedContainers").beginObject();
+            writer.name("count").value(failedContainers.get());
+            writer.name("testsNotRun").value(testsNotRun.get());
+            writer.name("byType").beginObject();
+            for (Map.Entry<String, AtomicInteger> entry : new TreeMap<>(containerFailuresByType).entrySet()) {
                 writer.name(entry.getKey()).value(entry.getValue().get());
             }
             writer.endObject();

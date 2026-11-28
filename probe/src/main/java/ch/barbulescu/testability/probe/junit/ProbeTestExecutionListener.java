@@ -44,6 +44,9 @@ public final class ProbeTestExecutionListener implements TestExecutionListener {
 
     private volatile TestPlan testPlan;
     private final Map<String, Long> testStartNanos = new ConcurrentHashMap<>();
+    // Tests that started, and those already counted as not run below a failed container, so a
+    // test below two failed containers (a @Nested class and its enclosing class) counts once.
+    private final Set<String> accountedTests = ConcurrentHashMap.newKeySet();
     private final Map<String, Boolean> perClassByClassName = new ConcurrentHashMap<>();
 
     @Override
@@ -64,6 +67,7 @@ public final class ProbeTestExecutionListener implements TestExecutionListener {
         Safe.run(() -> {
             if (testIdentifier.isTest()) {
                 testStartNanos.put(testIdentifier.getUniqueId(), System.nanoTime());
+                accountedTests.add(testIdentifier.getUniqueId());
                 // The tests started and not yet finished, this one included. Plans in one JVM
                 // run one after another, so a plan's own tests are all that can run at once.
                 ProbeRecorder.getInstance().recordConcurrentTests(testStartNanos.size());
@@ -250,6 +254,7 @@ public final class ProbeTestExecutionListener implements TestExecutionListener {
             recorder.recordTestMockUsage(tracker.isSpringTest(id), tracker.usesMocks(id), tracker.mockKinds(id),
                     tracker.ownMockCount(id), tracker.classLevelMockCount(id), tracker.className(id));
         });
+        Safe.run(() -> containerFinished(testIdentifier, result));
         Safe.run(() -> {
             if (!testIdentifier.isTest()) {
                 return;
@@ -273,6 +278,46 @@ public final class ProbeTestExecutionListener implements TestExecutionListener {
             recorder.recordTestTags(tagsOf(testIdentifier));
         });
         Safe.run(() -> TestNodeTracker.getInstance().nodeFinished(testIdentifier.getUniqueId()));
+    }
+
+    /**
+     * A container that didn't succeed itself: a class whose {@code @BeforeAll} or
+     * {@code @AfterAll} threw, a template whose arguments couldn't be made, an engine that
+     * failed. JUnit reports no events for the tests below it that it never started, so they're
+     * counted here: below a failed container as not run, below an aborted one (an assumption
+     * failing in {@code @BeforeAll}) as aborted, like an aborted test.
+     */
+    private void containerFinished(TestIdentifier container, TestExecutionResult result) {
+        if (container.isTest() || result.getStatus() == TestExecutionResult.Status.SUCCESSFUL) {
+            return;
+        }
+        TestPlan plan = testPlan;
+        Set<TestIdentifier> descendants = plan != null ? plan.getDescendants(container) : Collections.<TestIdentifier>emptySet();
+        List<TestIdentifier> notRun = testsNotRun(container, descendants, accountedTests);
+        ProbeRecorder recorder = ProbeRecorder.getInstance();
+        if (result.getStatus() == TestExecutionResult.Status.FAILED) {
+            recorder.recordContainerFailed(result.getThrowable().orElse(null), notRun.size());
+        } else {
+            for (TestIdentifier test : notRun) {
+                recorder.recordTestAborted(engineIdOf(test));
+            }
+        }
+    }
+
+    /**
+     * The tests below a container that neither started nor were counted below another one,
+     * counted like {@link #skippedTests}: a template without invocations stands for one test.
+     * Adds them to {@code accounted}.
+     */
+    static List<TestIdentifier> testsNotRun(TestIdentifier container, Collection<TestIdentifier> descendants,
+            Set<String> accounted) {
+        List<TestIdentifier> notRun = new ArrayList<>();
+        for (TestIdentifier test : skippedTests(container, descendants)) {
+            if (accounted.add(test.getUniqueId())) {
+                notRun.add(test);
+            }
+        }
+        return notRun;
     }
 
     /**

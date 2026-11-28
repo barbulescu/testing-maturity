@@ -40,6 +40,13 @@ class ClassifierTest {
     }
 
     @Test
+    void failedContainerIsLevelOneEvenIfEveryTestThatRanPassed() throws IOException {
+        assertEquals(Level.TESTS_RUN, Classifier.classify(json(
+                "{\"tests\":{\"succeeded\":2,\"failed\":0,\"skipped\":0,"
+                        + "\"failedContainers\":{\"count\":1,\"testsNotRun\":3}},\"probeErrors\":[]}")));
+    }
+
+    @Test
     void probeErrorsCapAtLevelOneEvenIfTestsPassed() throws IOException {
         assertEquals(Level.TESTS_RUN, Classifier.classify(
                 json("{\"tests\":{\"succeeded\":2,\"failed\":0,\"skipped\":0},\"probeErrors\":[\"java.io.IOException\"]}")));

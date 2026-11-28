@@ -62,9 +62,12 @@ public final class Classifier {
         boolean flaky = tests.path("flakyTests").asInt(0) > 0;
         // A retrying test that passed on its first attempt this time hides flakiness all the same.
         boolean retrying = tests.path("retryingTestMethods").asInt(0) > 0;
+        // A class that failed in @BeforeAll leaves its tests out of every count, so "failed" alone
+        // may not show it.
+        boolean failedContainers = tests.path("failedContainers").path("count").asInt(0) > 0;
         // succeeded == 0 also lands here: if everything ran was skipped, that's not a
         // clean pass, it's a module that didn't really get exercised.
-        if (failed > 0 || flaky || retrying || probeHadErrors || succeeded == 0) {
+        if (failed > 0 || failedContainers || flaky || retrying || probeHadErrors || succeeded == 0) {
             return Level.TESTS_RUN;
         }
 

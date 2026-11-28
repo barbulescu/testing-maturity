@@ -19,8 +19,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Failed tests split by what they threw: assertion errors from Jupiter, plain
  * Java {@code assert} and JUnit 4's {@code ComparisonFailure}, next to a
  * {@code NullPointerException} and a missing file, and a failing assumption
- * that counts as aborted rather than failed. Only the types reach the
- * report, never the messages.
+ * that counts as aborted rather than failed. Classes that fail themselves,
+ * in {@code @BeforeAll}, {@code @AfterAll} or JUnit 4's {@code @BeforeClass},
+ * count as failed containers, with the tests they kept from running, and an
+ * assumption failing in {@code @BeforeAll} aborts both tests of its class.
+ * Only the types reach the report, never the messages.
  */
 class GradleJava17FailureTypesTest {
 
@@ -55,6 +58,7 @@ class GradleJava17FailureTypesTest {
         JsonSubset.assertSubset(expected, report, "$");
 
         assertFalse(report.toString().contains("sum is"), "a failure message must never reach the report:\n" + report);
+        assertFalse(report.toString().contains("secret-"), "a container's failure message must never reach the report:\n" + report);
         assertEquals(Level.TESTS_RUN, Classifier.classify(report),
                 "failing tests must cap the level:\n" + report);
     }
