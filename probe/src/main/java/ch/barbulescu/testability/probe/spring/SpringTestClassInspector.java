@@ -32,6 +32,13 @@ final class SpringTestClassInspector {
     private static final String SERVICE_CONNECTION = "org.springframework.boot.testcontainers.service.connection.ServiceConnection";
     private static final String DYNAMIC_PROPERTY_SOURCE = "org.springframework.test.context.DynamicPropertySource";
     private static final List<String> EMBEDDED_KAFKA = Collections.singletonList("org.springframework.kafka.test.context.EmbeddedKafka");
+    // Spring's TransactionalTestExecutionListener honours Spring's own and JTA's @Transactional.
+    private static final List<String> TRANSACTIONAL = Arrays.asList(
+            "org.springframework.transaction.annotation.Transactional",
+            "jakarta.transaction.Transactional",
+            "javax.transaction.Transactional");
+    // @Commit is @Rollback(false).
+    private static final List<String> ROLLBACK = Collections.singletonList("org.springframework.test.annotation.Rollback");
 
     private SpringTestClassInspector() {
     }
@@ -65,7 +72,38 @@ final class SpringTestClassInspector {
                 testDatabaseReplaced(testClass),
                 countFieldsAnnotatedByName(testClass, SERVICE_CONNECTION) > 0,
                 countMethodsAnnotated(testClass, DYNAMIC_PROPERTY_SOURCE) > 0,
-                findAnnotation(testClass, EMBEDDED_KAFKA) != null);
+                findAnnotation(testClass, EMBEDDED_KAFKA) != null,
+                transactional(testClass), commits(testClass));
+    }
+
+    /**
+     * Whether Spring runs tests of the class in a transaction it rolls back afterwards:
+     * {@code @Transactional} on the class (inherited, or carried by a slice such as
+     * {@code @DataJpaTest} or {@code @JdbcTest}) or on one of its methods.
+     */
+    private static boolean transactional(Class<?> testClass) {
+        if (findAnnotation(testClass, TRANSACTIONAL) != null) {
+            return true;
+        }
+        for (String name : TRANSACTIONAL) {
+            if (countMethodsAnnotated(testClass, name) > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** {@code @Commit} or {@code @Rollback(false)} on the class: its test transactions commit. */
+    private static boolean commits(Class<?> testClass) {
+        Annotation rollback = findAnnotation(testClass, ROLLBACK);
+        if (rollback == null) {
+            return false;
+        }
+        try {
+            return Boolean.FALSE.equals(rollback.annotationType().getMethod("value").invoke(rollback));
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return false;
+        }
     }
 
     /**

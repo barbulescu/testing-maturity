@@ -95,6 +95,8 @@ public final class ProbeRecorder {
     private final AtomicInteger serviceConnectionClasses = new AtomicInteger();
     private final AtomicInteger dynamicPropertySourceClasses = new AtomicInteger();
     private final AtomicInteger embeddedKafkaClasses = new AtomicInteger();
+    private final AtomicInteger transactionalTestClasses = new AtomicInteger();
+    private final AtomicInteger commitTestClasses = new AtomicInteger();
 
     // Mock usage per finished test, split by whether its class is a Spring test class
     private final AtomicInteger plainTests = new AtomicInteger();
@@ -441,6 +443,20 @@ public final class ProbeRecorder {
         }
     }
 
+    /**
+     * Whether one Spring test class runs its tests in a transaction Spring rolls back
+     * ({@code @Transactional} on the class or a method), and whether it commits instead
+     * ({@code @Commit}, {@code @Rollback(false)}).
+     */
+    public void recordSpringTestClassTransactions(boolean transactional, boolean commits) {
+        if (transactional) {
+            transactionalTestClasses.incrementAndGet();
+        }
+        if (commits) {
+            commitTestClasses.incrementAndGet();
+        }
+    }
+
     /** Called once per distinct application context; plain means not started by Spring Boot. */
     public void recordSpringContextLoaded(boolean plain) {
         springAdapterUsed.set(true);
@@ -720,6 +736,8 @@ public final class ProbeRecorder {
             writer.name("serviceConnectionClasses").value(serviceConnectionClasses.get());
             writer.name("dynamicPropertySourceClasses").value(dynamicPropertySourceClasses.get());
             writer.name("embeddedKafkaClasses").value(embeddedKafkaClasses.get());
+            writer.name("transactionalTestClasses").value(transactionalTestClasses.get());
+            writer.name("commitTestClasses").value(commitTestClasses.get());
             writer.endObject();
         }
 

@@ -72,6 +72,8 @@ Findings are what the reports show that is worth fixing, next to the level. They
 |---|---|---|
 | `embedded-database` | `spring.testDatabaseReplacedClasses > 0` | infrastructure |
 | `embedded-kafka` | `spring.embeddedKafkaClasses > 0` | infrastructure |
+| `rolled-back-transactions` | `spring.transactionalTestClasses > spring.commitTestClasses` | infrastructure |
+| `committing-tests` | `spring.commitTestClasses > 0` | test isolation |
 | `many-contexts` | `spring.contextsLoaded >= 4` | Spring cost |
 | `dirties-context` | `spring.dirtiesContextClasses + dirtiesContextMethods > 0` | Spring cost |
 | `many-mock-beans` | `spring.mockBeanFields >= 3 × spring.testClasses` | Spring cost, mocking |
@@ -161,6 +163,8 @@ Bring up only the signals that are present, and quote the numbers ("7 of 12 Spri
 ### Spring test cost
 
 - **`many-contexts`.** Every distinct combination of `@MockBean`/`@MockitoBean` fields, properties, profiles, `@Import`s and context initializers creates a new context. Use the average (`contextLoadMs / contextsLoaded`) to show the cost. Move shared mock beans and configuration into one abstract base class or a meta-annotation, so classes share one cached context. Check that `spring.test.context.cache.maxSize` (default 32) isn't lowered.
+- **`rolled-back-transactions`.** Rolling back after each test is a fine default for isolation, so don't call it wrong on its own. Point out what it hides: constraints and triggers checked at commit, JPA flushes (an insert that would fail at commit passes), `@TransactionalEventListener`s that never fire, and lazy loading that works only because the test holds the transaction open. Suggest a few tests of the critical write paths without `@Transactional` (call `entityManager.flush()`, or clean up in `@AfterEach` / with `@Sql`), and never combine `@Transactional` with a `RANDOM_PORT` test: the server's thread doesn't take part in the test's transaction, so nothing is rolled back.
+- **`committing-tests`.** `@Commit`/`@Rollback(false)` leave rows behind for every later test, a common cause of order-dependent and flaky tests. Clean up explicitly (`@Sql(executionPhase = AFTER_TEST_METHOD)`, truncating tables in `@AfterEach`), or use a fresh container per test class.
 - **`dirties-context`.** Each `@DirtiesContext` throws a context away, and the tests after it rebuild one. Reset state explicitly instead: `@Transactional` tests that roll back, cleaning tables in `@BeforeEach`, `Mockito.reset` on mock beans (Spring resets them after each test by default), or clearing caches.
 - **`many-mock-beans`.** A `@SpringBootTest` that mocks most beans tests little real code while paying for a full context. Either make it a real integration test (real beans, containers), or a plain unit test that creates the class with its collaborators in the constructor.
 - **Many `bootTestClasses` and few `sliceTestClasses`.** Use slices for one layer (`@WebMvcTest`, `@WebFluxTest`, `@DataJpaTest`, `@JdbcTest`, `@JsonTest`, `@RestClientTest`) and plain unit tests for logic that needs no Spring at all.
@@ -207,6 +211,8 @@ When the application's source is in the workspace, search the test sources (`src
 | `embedded-database` | `@AutoConfigureTestDatabase`, `@DataJpaTest`, `@JdbcTest`, `jdbc:h2`, `h2` in test resources and build files |
 | `embedded-kafka` | `@EmbeddedKafka`, `spring-kafka-test` |
 | `many-contexts` | the sets of `@MockBean`/`@MockitoBean` fields, `@TestPropertySource`, `@ActiveProfiles`, `@Import` and `properties =` per test class |
+| `rolled-back-transactions` | `@Transactional` on test classes and methods, `@DataJpaTest`, `@JdbcTest`, and `webEnvironment = RANDOM_PORT` on the same classes |
+| `committing-tests` | `@Commit`, `@Rollback(false)` |
 | `dirties-context` | `@DirtiesContext` |
 | `many-mock-beans` | `@MockBean`, `@MockitoBean`, `@SpyBean`, `@MockitoSpyBean` counted per class |
 | `many-mocks` | classes with many `@Mock` fields or `mock(` calls |

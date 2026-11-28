@@ -7,11 +7,14 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.test.annotation.Commit;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.annotation.Rollback;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.junit4.SpringRunner;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.annotation.Transactional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -183,6 +186,49 @@ class SpringTestClassInspectorTest {
         assertTrue(facts.dynamicPropertySource);
     }
 
+    @SpringBootTest
+    @Transactional
+    static class TransactionalClassFixture {
+    }
+
+    @SpringBootTest
+    static class TransactionalMethodFixture {
+        @Transactional
+        void oneTest() {
+        }
+    }
+
+    static class TransactionalSubclassFixture extends TransactionalClassFixture {
+    }
+
+    @JdbcTest
+    @Commit
+    static class CommittingSliceFixture {
+    }
+
+    @SpringBootTest
+    @Transactional
+    @Rollback(false)
+    static class NoRollbackFixture {
+    }
+
+    @org.junit.jupiter.api.Test
+    void detectsTransactionsOnTheClassAMethodABaseClassOrASlice() {
+        assertTrue(SpringTestClassInspector.inspect(TransactionalClassFixture.class).transactional);
+        assertTrue(SpringTestClassInspector.inspect(TransactionalMethodFixture.class).transactional);
+        assertTrue(SpringTestClassInspector.inspect(TransactionalSubclassFixture.class).transactional);
+        assertTrue(SpringTestClassInspector.inspect(EmbeddedDatabaseSliceFixture.class).transactional);
+        assertFalse(SpringTestClassInspector.inspect(TransactionalClassFixture.class).commits);
+    }
+
+    @org.junit.jupiter.api.Test
+    void detectsTransactionsThatCommit() {
+        SpringTestClassFacts committing = SpringTestClassInspector.inspect(CommittingSliceFixture.class);
+        assertTrue(committing.transactional);
+        assertTrue(committing.commits);
+        assertTrue(SpringTestClassInspector.inspect(NoRollbackFixture.class).commits);
+    }
+
     @org.junit.jupiter.api.Test
     void plainClassHasNoWiring() {
         SpringTestClassFacts facts = SpringTestClassInspector.inspect(PlainJUnit5Fixture.class);
@@ -192,5 +238,7 @@ class SpringTestClassInspectorTest {
         assertFalse(facts.serviceConnection);
         assertFalse(facts.dynamicPropertySource);
         assertFalse(facts.embeddedKafka);
+        assertFalse(facts.transactional);
+        assertFalse(facts.commits);
     }
 }

@@ -12,6 +12,10 @@ public enum Finding {
     EMBEDDED_DATABASE("embedded-database"),
     /** {@code spring.embeddedKafkaClasses}: an in-process broker instead of the one production uses. */
     EMBEDDED_KAFKA("embedded-kafka"),
+    /** {@code spring.transactionalTestClasses}: a rollback hides what only happens at commit. */
+    ROLLED_BACK_TRANSACTIONS("rolled-back-transactions"),
+    /** {@code spring.commitTestClasses}: test data stays behind for the tests after them. */
+    COMMITTING_TESTS("committing-tests"),
     /** {@code spring.contextsLoaded}: each distinct test configuration costs a full context load. */
     MANY_CONTEXTS("many-contexts"),
     /** {@code spring.dirtiesContextClasses} and {@code dirtiesContextMethods}: contexts thrown away. */

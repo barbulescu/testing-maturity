@@ -289,6 +289,16 @@ class ClassifierTest {
     }
 
     @Test
+    void transactionFindingsTellRollbackFromCommit() throws IOException {
+        Map<Finding, String> findings = Classifier.findings(json(
+                "{\"spring\":{\"transactionalTestClasses\":4,\"commitTestClasses\":1}}"));
+        assertEquals(List.of(Finding.ROLLED_BACK_TRANSACTIONS, Finding.COMMITTING_TESTS), List.copyOf(findings.keySet()));
+        assertEquals("3 test classes run in transactions that Spring rolls back", findings.get(Finding.ROLLED_BACK_TRANSACTIONS));
+        assertEquals("1 test class commits what its tests write (@Commit or @Rollback(false))",
+                findings.get(Finding.COMMITTING_TESTS));
+    }
+
+    @Test
     void contextCountWithoutLoadTimeStillShowsTheCount() throws IOException {
         assertEquals("5 contexts loaded",
                 Classifier.findings(json("{\"spring\":{\"contextsLoaded\":5}}")).get(Finding.MANY_CONTEXTS));

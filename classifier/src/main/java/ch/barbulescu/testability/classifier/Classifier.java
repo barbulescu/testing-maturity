@@ -229,6 +229,16 @@ public final class Classifier {
             findings.put(Finding.EMBEDDED_KAFKA, count(embeddedKafka, "test class", "test classes")
                     + " with @EmbeddedKafka");
         }
+        int commits = spring.path("commitTestClasses").asInt(0);
+        int rolledBack = spring.path("transactionalTestClasses").asInt(0) - commits;
+        if (rolledBack > 0) {
+            findings.put(Finding.ROLLED_BACK_TRANSACTIONS, count(rolledBack, "test class runs", "test classes run")
+                    + " in transactions that Spring rolls back");
+        }
+        if (commits > 0) {
+            findings.put(Finding.COMMITTING_TESTS, count(commits, "test class commits", "test classes commit")
+                    + " what its tests write (@Commit or @Rollback(false))");
+        }
         int contexts = spring.path("contextsLoaded").asInt(0);
         if (contexts >= MANY_CONTEXTS) {
             StringBuilder evidence = new StringBuilder(count(contexts, "context", "contexts") + " loaded");

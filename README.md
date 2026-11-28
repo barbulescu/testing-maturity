@@ -224,7 +224,8 @@ MockK has no listener API like Mockito's, so the probe finds MockK mocks after t
               "dirtiesContextClasses": 1, "dirtiesContextMethods": 2,
               "bootTestsByWebEnvironment": { "MOCK": 3, "RANDOM_PORT": 1, "DEFINED_PORT": 0, "NONE": 0 },
               "testDatabaseReplacedClasses": 2, "serviceConnectionClasses": 1,
-              "dynamicPropertySourceClasses": 1, "embeddedKafkaClasses": 0 },
+              "dynamicPropertySourceClasses": 1, "embeddedKafkaClasses": 0,
+              "transactionalTestClasses": 3, "commitTestClasses": 0 },
   "mocking": { "mockitoObserved": true, "mockitoVerificationsObserved": true, "mockkObserved": false, "plainTests": 25, "plainTestsUsingMocks": 9,
                "springTests": 16, "springTestsUsingMocks": 11,
                "testsUsingStaticMocks": 2, "testsUsingDeepStubs": 1,
@@ -252,6 +253,7 @@ How to read it:
 - `spring.bootTestsByWebEnvironment` sorts `@SpringBootTest` classes by `webEnvironment`. `RANDOM_PORT` and `DEFINED_PORT` start a real server that tests reach over HTTP. `MOCK`, the default, starts none, so requests go through `MockMvc` or `WebTestClient`'s mock, or the tests call beans directly.
 - `spring.testDatabaseReplacedClasses` counts Spring test classes where Boot replaces the configured `DataSource` with an embedded database: an `@AutoConfigureTestDatabase` whose `replace` isn't `NONE`, either on the class or carried by a slice such as `@DataJpaTest` or `@JdbcTest`. Together with `onClasspath.h2` it shows tests that run against H2 while production runs another database. The `spring.test.database.replace` property isn't read.
 - `spring.serviceConnectionClasses` counts Spring test classes with a `@ServiceConnection` field, including in a base class, and `spring.dynamicPropertySourceClasses` those with a `@DynamicPropertySource` method. Both are the usual ways to point the context at a container. A `@ServiceConnection` on a `@Bean` method in a configuration class isn't seen. `spring.embeddedKafkaClasses` counts classes annotated `@EmbeddedKafka`, directly or through another annotation.
+- `spring.transactionalTestClasses` counts Spring test classes whose tests run in a transaction that Spring's test framework starts and, by default, rolls back after each test: `@Transactional` (Spring's, or JTA's `jakarta`/`javax.transaction.Transactional`) on the class, a base class or one of its methods, or carried by a slice such as `@DataJpaTest` or `@JdbcTest`. A rollback keeps tests from seeing each other's data, but it also hides what only happens at commit: deferred constraints, flushing, `@TransactionalEventListener`s, and lazy loading outside the transaction that production code would hit. It doesn't cover work on other threads either, such as requests to a `RANDOM_PORT` server. `spring.commitTestClasses` counts the classes among them with `@Commit` or `@Rollback(false)` on the class: their tests commit, and what they write stays for the tests after them. A `@Rollback` or `@Commit` on a single method isn't counted.
 - `spring.dirtiesContextClasses` counts Spring test classes annotated `@DirtiesContext`, including through a base class, and `spring.dirtiesContextMethods` counts test methods annotated with it. Each one throws away a context that the following tests then have to rebuild, which is a common reason for a high `contextsLoaded`.
 - `mocking` appears whenever `tests` does. `mockitoObserved` and `mockkObserved` say whether the probe could watch each library. If both are `false`, a zero count tells you nothing: Mockito was absent or older than 2.1, and MockK was absent or couldn't be read. Mockito and MockK are detected; EasyMock and JMockit are not. Attribution is best effort:
   - A mock created on a thread other than the test's isn't counted.
@@ -324,6 +326,8 @@ Below each module, the classifier lists findings: what the reports show that is 
 |---|---|
 | `embedded-database` | `spring.testDatabaseReplacedClasses > 0` |
 | `embedded-kafka` | `spring.embeddedKafkaClasses > 0` |
+| `rolled-back-transactions` | `spring.transactionalTestClasses` above `spring.commitTestClasses` |
+| `committing-tests` | `spring.commitTestClasses > 0` |
 | `many-contexts` | `spring.contextsLoaded` is 4 or more, with the average load time from `contextLoadMs` |
 | `dirties-context` | `spring.dirtiesContextClasses` or `dirtiesContextMethods` above 0 |
 | `many-mock-beans` | `spring.mockBeanFields` is at least 3 per Spring test class (`spring.testClasses`) |
@@ -376,7 +380,7 @@ Each directory under `examples/` is a standalone project that uses the tooling o
 | `maven-java8-boot21-springrunner` | Spring listener under `SpringRunner` with Surefire's JUnit 4 provider; Boot startup recorded |
 | `maven-java11-boot27-vintage` | Vintage and Jupiter tests mixed; counts split correctly by engine |
 | `gradle-java17-boot3-tc-wiremock` | Testcontainers and WireMock detected; `@Testcontainers(disabledWithoutDocker = true)` avoids needing Docker-in-Docker, so that class is skipped and its test counted as skipped, and `used.testcontainers` is `false`. WireMock is used, through a `WireMockExtension` field and through `@WireMockTest`, so `used.wiremock` is `true` and the module is at level 3 |
-| `gradle-java17-integration-wiring` | How Spring tests reach the app and its database: `RANDOM_PORT` next to the default `MOCK`, a `@JdbcTest` that swaps in embedded H2, and one that keeps the configured database (`replace = NONE`) and sets its URL with `@DynamicPropertySource` |
+| `gradle-java17-integration-wiring` | How Spring tests reach the app and its database: `RANDOM_PORT` next to the default `MOCK`, a `@JdbcTest` that swaps in embedded H2, and one that keeps the configured database (`replace = NONE`) and sets its URL with `@DynamicPropertySource`. Both `@JdbcTest`s run in rolled-back transactions, next to one with `@Commit` and a `@SpringBootTest` with one `@Transactional` test |
 | `gradle-java21-boot4-junit6` | Binary compatibility with the newest stack |
 | `gradle-java17-context-fails` | Spring context fails to load; root-cause type captured, no message leaked |
 | `gradle-java17-failure-types` | Failed tests split by what they threw: Jupiter's assertion, a plain `assert` and JUnit 4's `ComparisonFailure` count as assertions, a `NullPointerException` and a missing file as errors, and a failing assumption as aborted. Classes failing in `@BeforeAll`, `@AfterAll` and JUnit 4's `@BeforeClass` count as failed containers, with the 3 tests they kept from running, and an assumption failing in `@BeforeAll` aborts both tests of its class |

@@ -15,7 +15,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * How Spring tests reach the application and its database: a real server on a
  * random port next to the default mock environment, and a {@code @JdbcTest}
  * that swaps in an embedded database next to one that keeps the configured
- * database and sets its URL through {@code @DynamicPropertySource}.
+ * database and sets its URL through {@code @DynamicPropertySource}. Both
+ * {@code @JdbcTest}s run their tests in transactions that Spring rolls back,
+ * next to one with {@code @Commit} and a {@code @SpringBootTest} with a single
+ * {@code @Transactional} test.
  */
 class GradleJava17IntegrationWiringTest {
 
