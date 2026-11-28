@@ -34,14 +34,30 @@ final class WireMockDetector {
      * not, declared in any of them.
      */
     static boolean declaresWireMock(Class<?> testClass) {
-        for (Class<?> outer = testClass; outer != null; outer = outer.getEnclosingClass()) {
-            for (Class<?> current = outer; current != null && current != Object.class; current = current.getSuperclass()) {
-                if (hasAnnotation(current.getDeclaredAnnotations(), new HashSet<String>()) || hasServerField(current)) {
-                    return true;
+        try {
+            for (Class<?> outer = testClass; outer != null; outer = outer.getEnclosingClass()) {
+                for (Class<?> current = outer; current != null && current != Object.class; current = current.getSuperclass()) {
+                    if (hasAnnotation(annotationsOf(current), new HashSet<String>()) || hasServerField(current)) {
+                        return true;
+                    }
                 }
             }
+        } catch (LinkageError | RuntimeException e) {
+            // A class the JVM can't fully resolve, such as an enclosing class that's missing.
         }
         return false;
+    }
+
+    /**
+     * An annotation whose attributes reference a class that isn't on the classpath can't be
+     * read; what it carries simply isn't found.
+     */
+    private static Annotation[] annotationsOf(Class<?> type) {
+        try {
+            return type.getDeclaredAnnotations();
+        } catch (LinkageError | RuntimeException e) {
+            return new Annotation[0];
+        }
     }
 
     private static boolean hasAnnotation(Annotation[] annotations, Set<String> visited) {
@@ -51,7 +67,7 @@ final class WireMockDetector {
                 return true;
             }
             if (!type.getName().startsWith("java.") && visited.add(type.getName())
-                    && hasAnnotation(type.getDeclaredAnnotations(), visited)) {
+                    && hasAnnotation(annotationsOf(type), visited)) {
                 return true;
             }
         }

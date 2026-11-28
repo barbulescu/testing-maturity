@@ -17,6 +17,7 @@ import java.util.Properties;
 public final class MavenPlugin {
 
     private static final String BOOTER_JAR_PREFIX = "surefirebooter";
+    private static final String BOOTER_MAIN_CLASS = "org.apache.maven.surefire.booter.ForkedBooter";
     // surefire-<timestamp>tmp holds the booter's settings, surefire_<n>-<timestamp>tmp the
     // system properties.
     private static final String BOOTER_PROPERTIES_PREFIX = "surefire-";
@@ -42,28 +43,49 @@ public final class MavenPlugin {
     }
 
     /**
-     * The command line is {@code <dir>/surefirebooter-<id>.jar <dir> <dump name> <files>};
-     * {@code <dir>} may contain spaces, so it's taken from the jar's path.
+     * The command line is {@code <dir>/surefirebooter-<id>.jar <dir> <dump name> <files>} with
+     * the manifest-only jar Surefire uses by default, and {@code ForkedBooter <dir> <dump name>
+     * <files>} without it ({@code useManifestOnlyJar=false}, {@code useSystemClassLoader=false},
+     * the module path). {@code <dir>} may contain spaces, so it's taken from the jar's path, or
+     * else as everything up to the dump name, which has none.
      */
     static String detect(String javaCommand) {
         if (javaCommand == null) {
             return null;
         }
-        int jarEnd = javaCommand.indexOf(".jar ");
-        if (jarEnd < 0) {
-            return null;
+        File directory;
+        String arguments;
+        if (javaCommand.startsWith(BOOTER_MAIN_CLASS + " ")) {
+            arguments = javaCommand.substring(BOOTER_MAIN_CLASS.length() + 1);
+            int dumpName = arguments.lastIndexOf(' ', firstBooterFile(arguments) - 2);
+            if (dumpName <= 0) {
+                return null;
+            }
+            directory = new File(arguments.substring(0, dumpName));
+        } else {
+            int jarEnd = javaCommand.indexOf(".jar ");
+            if (jarEnd < 0) {
+                return null;
+            }
+            File booterJar = new File(javaCommand.substring(0, jarEnd + 4));
+            directory = booterJar.getParentFile();
+            if (directory == null || !booterJar.getName().startsWith(BOOTER_JAR_PREFIX)) {
+                return null;
+            }
+            arguments = javaCommand.substring(jarEnd + 5);
         }
-        File booterJar = new File(javaCommand.substring(0, jarEnd + 4));
-        File directory = booterJar.getParentFile();
-        if (directory == null || !booterJar.getName().startsWith(BOOTER_JAR_PREFIX)) {
-            return null;
-        }
-        for (String argument : javaCommand.substring(jarEnd + 5).split(" ")) {
+        for (String argument : arguments.split(" ")) {
             if (argument.startsWith(BOOTER_PROPERTIES_PREFIX) && argument.endsWith(BOOTER_PROPERTIES_SUFFIX)) {
                 return pluginOf(new File(directory, argument));
             }
         }
         return null;
+    }
+
+    /** Where the first of the booter's file names starts, or 0 when there is none. */
+    private static int firstBooterFile(String arguments) {
+        int start = arguments.indexOf(" " + BOOTER_PROPERTIES_PREFIX);
+        return start < 0 ? 0 : start + 1;
     }
 
     private static String pluginOf(File booterProperties) {

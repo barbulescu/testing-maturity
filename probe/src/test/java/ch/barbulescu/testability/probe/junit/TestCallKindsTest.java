@@ -37,6 +37,9 @@ class TestCallKindsTest {
     @Test
     void callsThatOnlySetUpDoNotAssert() {
         assertKinds(0, "org/springframework/test/web/servlet/MockMvc", "perform");
+        // Sets up what the server expects; its verify() is the check.
+        assertKinds(0, "org/springframework/test/web/client/MockRestServiceServer", "expect");
+        assertAsserts("org/springframework/test/web/client/MockRestServiceServer", "verify");
         assertKinds(0, "org/mockito/Mockito", "when");
         assertKinds(0, "io/mockk/MockKKt", "every");
         assertKinds(0, "junit/framework/TestCase", "setUp");
@@ -83,6 +86,10 @@ class TestCallKindsTest {
         assertCall(0, "java/util/Random", "<init>", "(J)V");
         assertCall(0, "java/util/Collections", "shuffle", "(Ljava/util/List;Ljava/util/Random;)V");
         assertCall(0, "java/util/UUID", "fromString", "(Ljava/lang/String;)Ljava/util/UUID;");
+        assertCall(TestCallKinds.UNSEEDED_RANDOM, "kotlin/collections/CollectionsKt", "shuffled",
+                "(Ljava/lang/Iterable;)Ljava/util/List;");
+        assertCall(0, "kotlin/collections/CollectionsKt", "shuffled",
+                "(Ljava/lang/Iterable;Lkotlin/random/Random;)Ljava/util/List;");
     }
 
     @Test

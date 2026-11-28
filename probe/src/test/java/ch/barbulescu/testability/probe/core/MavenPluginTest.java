@@ -39,6 +39,15 @@ class MavenPluginTest {
     }
 
     @Test
+    void withoutTheManifestOnlyJarTheBooterIsTheMainClass() throws IOException {
+        Path dir = booterDirectory(temp.resolve("my project/target/surefire"), "/work/target/failsafe-reports");
+
+        assertEquals("FAILSAFE", MavenPlugin.detect("org.apache.maven.surefire.booter.ForkedBooter " + dir
+                + " 2026-11-28T19-26-32_475-jvmRun1 surefire-20261128192632521_1tmp surefire_0-20261128192632521_2tmp"));
+        assertNull(MavenPlugin.detect("org.apache.maven.surefire.booter.ForkedBooter " + dir));
+    }
+
+    @Test
     void aReportsDirectoryOfTheBuildsOwnTellsNothing() throws IOException {
         Path dir = booterDirectory(temp.resolve("target/surefire"), "/work/target/test-reports");
 

@@ -72,8 +72,9 @@ final class TestCallKinds {
             // Checks that come with a test tool: MockMvc's andExpect, WebTestClient's expect...,
             // MockRestServiceServer.verify, REST Assured's then(), Reactor's StepVerifier,
             // Awaitility's until..., an ArchUnit rule's check, WireMock's verify.
-            new Rule("org/springframework/test/web/", "andExpect"),
-            new Rule("org/springframework/test/web/", "expect"),
+            new Rule("org/springframework/test/web/servlet/ResultActions", "andExpect"),
+            new Rule("org/springframework/test/web/reactive/server/", "expect"),
+            new Rule("org/springframework/test/web/servlet/client/", "expect"),
             new Rule("org/springframework/test/web/client/MockRestServiceServer", "verify"),
             new Rule("io/restassured/response/Validatable", null),
             new Rule("reactor/test/StepVerifier", null),
@@ -119,7 +120,6 @@ final class TestCallKinds {
             new Rule("java/util/concurrent/ThreadLocalRandom", "current"),
             new Rule("java/security/SecureRandom", "<init>"),
             new Rule("kotlin/random/Random$Default", null),
-            new Rule("kotlin/collections/CollectionsKt", "shuffled"),
     };
 
     private TestCallKinds() {
@@ -176,6 +176,12 @@ final class TestCallKinds {
         }
         if ("java/util/Collections".equals(call.owner) && "shuffle".equals(call.name)
                 && "(Ljava/util/List;)V".equals(call.descriptor)) {
+            return true;
+        }
+        // Kotlin's shuffle() and shuffled(), unless given a Random.
+        if ("kotlin/collections/CollectionsKt".equals(call.owner)
+                && ("shuffle".equals(call.name) || "shuffled".equals(call.name))
+                && !call.descriptor.contains("Random;")) {
             return true;
         }
         return matchesAny(RANDOM_RULES, call);

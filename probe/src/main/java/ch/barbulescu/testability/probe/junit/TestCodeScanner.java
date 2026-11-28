@@ -55,7 +55,14 @@ final class TestCodeScanner {
         String key = testClass.getName() + "#" + testMethod.getName() + descriptorOf(testMethod);
         Integer kinds = kindsByTest.get(key);
         if (kinds == null) {
-            kinds = scan(testClass, testMethod);
+            try {
+                kinds = scan(testClass, testMethod);
+            } catch (RuntimeException | LinkageError | StackOverflowError e) {
+                // A class file or a class the probe can't read, or helpers calling each other
+                // deeper than the stack allows: the test is left out rather than the probe
+                // reporting an error of its own.
+                kinds = NOT_SCANNED;
+            }
             kindsByTest.put(key, kinds);
         }
         return kinds;
@@ -205,7 +212,7 @@ final class TestCodeScanner {
         String resource = type.getName().replace('.', '/') + ".class";
         try (InputStream in = loader == null ? null : loader.getResourceAsStream(resource)) {
             return in == null ? Collections.<String, List<ClassFileCalls.Call>>emptyMap() : ClassFileCalls.read(in);
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             return Collections.emptyMap();
         }
     }
