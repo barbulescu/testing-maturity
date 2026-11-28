@@ -37,6 +37,8 @@ final class SpringTestClassInspector {
             "org.springframework.transaction.annotation.Transactional",
             "jakarta.transaction.Transactional",
             "javax.transaction.Transactional");
+    private static final String JUNIT4_TEST = "org.junit.Test";
+    private static final String TESTABLE = "org.junit.platform.commons.annotation.Testable";
     // @Commit is @Rollback(false).
     private static final List<String> ROLLBACK = Collections.singletonList("org.springframework.test.annotation.Rollback");
 
@@ -73,20 +75,47 @@ final class SpringTestClassInspector {
                 countFieldsAnnotatedByName(testClass, SERVICE_CONNECTION) > 0,
                 countMethodsAnnotated(testClass, DYNAMIC_PROPERTY_SOURCE) > 0,
                 findAnnotation(testClass, EMBEDDED_KAFKA) != null,
-                transactional(testClass), commits(testClass));
+                transactional(testClass), transactional(testClass) && commits(testClass));
     }
 
     /**
      * Whether Spring runs tests of the class in a transaction it rolls back afterwards:
      * {@code @Transactional} on the class (inherited, or carried by a slice such as
-     * {@code @DataJpaTest} or {@code @JdbcTest}) or on one of its methods.
+     * {@code @DataJpaTest} or {@code @JdbcTest}) or on one of its test methods. On a helper
+     * or lifecycle method it starts no test transaction, so it doesn't count.
      */
     private static boolean transactional(Class<?> testClass) {
         if (findAnnotation(testClass, TRANSACTIONAL) != null) {
             return true;
         }
-        for (String name : TRANSACTIONAL) {
-            if (countMethodsAnnotated(testClass, name) > 0) {
+        for (Class<?> current = testClass; current != null && current != Object.class; current = current.getSuperclass()) {
+            for (Method method : current.getDeclaredMethods()) {
+                if (isTestMethod(method) && hasAnnotationNamed(method.getAnnotations(), TRANSACTIONAL)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * JUnit 4's {@code @Test}, or a Jupiter annotation that makes a test: {@code @Test},
+     * {@code @ParameterizedTest}, {@code @RepeatedTest} and the like are all {@code @Testable}.
+     */
+    private static boolean isTestMethod(Method method) {
+        for (Annotation annotation : method.getAnnotations()) {
+            Class<? extends Annotation> type = annotation.annotationType();
+            if (JUNIT4_TEST.equals(type.getName())
+                    || hasAnnotationNamed(type.getAnnotations(), Collections.singletonList(TESTABLE))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasAnnotationNamed(Annotation[] annotations, List<String> names) {
+        for (Annotation annotation : annotations) {
+            if (names.contains(annotation.annotationType().getName())) {
                 return true;
             }
         }

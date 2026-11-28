@@ -7,7 +7,7 @@ import java.util.concurrent.TimeUnit;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.awaitility.Awaitility.await;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** Two tests wait a fixed time for work in the background, one waits for it to be done. */
 class WaitingTest {
@@ -17,13 +17,14 @@ class WaitingTest {
     @Test
     void sleepsBeforeChecking() throws InterruptedException {
         Thread.sleep(50);
-        assertTrue(work.isDone());
+        // join() rather than isDone(): the example must pass however slow the machine is.
+        assertEquals(2, work.join());
     }
 
     @Test
     void sleepsInAHelperBeforeChecking() throws InterruptedException {
         pause();
-        assertTrue(work.isDone());
+        assertEquals(2, work.join());
     }
 
     @Test

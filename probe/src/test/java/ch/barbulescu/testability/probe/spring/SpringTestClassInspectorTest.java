@@ -191,11 +191,26 @@ class SpringTestClassInspectorTest {
     static class TransactionalClassFixture {
     }
 
+    // JUnit 4's @Test, which nothing runs here: Gradle has no Vintage engine, and Surefire
+    // leaves nested classes out.
     @SpringBootTest
     static class TransactionalMethodFixture {
+        @org.junit.Test
         @Transactional
-        void oneTest() {
+        public void oneTest() {
         }
+    }
+
+    @SpringBootTest
+    static class TransactionalHelperFixture {
+        @Transactional
+        void helper() {
+        }
+    }
+
+    @SpringBootTest
+    @Commit
+    static class CommitWithoutTransactionFixture {
     }
 
     static class TransactionalSubclassFixture extends TransactionalClassFixture {
@@ -227,6 +242,14 @@ class SpringTestClassInspectorTest {
         assertTrue(committing.transactional);
         assertTrue(committing.commits);
         assertTrue(SpringTestClassInspector.inspect(NoRollbackFixture.class).commits);
+    }
+
+    @org.junit.jupiter.api.Test
+    void onlyTestMethodsAndClassesWithATransactionCount() {
+        assertFalse(SpringTestClassInspector.inspect(TransactionalHelperFixture.class).transactional);
+        SpringTestClassFacts commitOnly = SpringTestClassInspector.inspect(CommitWithoutTransactionFixture.class);
+        assertFalse(commitOnly.transactional);
+        assertFalse(commitOnly.commits);
     }
 
     @org.junit.jupiter.api.Test
