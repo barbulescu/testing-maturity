@@ -292,6 +292,12 @@ public final class ProbeTestExecutionListener implements TestExecutionListener {
                 if ((codeKinds & TestCallKinds.AWAITS) != 0) {
                     recorder.recordAwaitingTest();
                 }
+                if ((codeKinds & TestCallKinds.READS_CLOCK) != 0) {
+                    recorder.recordClockReadingTest();
+                }
+                if ((codeKinds & TestCallKinds.UNSEEDED_RANDOM) != 0) {
+                    recorder.recordUnseededRandomTest();
+                }
             }
             if (scanned && (codeKinds & TestCallKinds.USES_WIREMOCK) != 0) {
                 recorder.recordWireMockUsed();

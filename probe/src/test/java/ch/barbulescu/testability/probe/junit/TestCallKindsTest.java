@@ -30,6 +30,8 @@ class TestCallKindsTest {
         assertAsserts("io/mockk/MockKKt", "verify");
         assertAsserts("io/mockk/MockKKt", "coVerify");
         assertAsserts("org/mockito/BDDMockito$Then", "should");
+        assertAsserts("org/easymock/EasyMock", "verify");
+        assertAsserts("mockit/Verifications", "<init>");
     }
 
     @Test
@@ -58,6 +60,32 @@ class TestCallKindsTest {
     }
 
     @Test
+    void theSystemClockIsReadButAGivenClockIsNot() {
+        assertCall(TestCallKinds.READS_CLOCK, "java/time/LocalDate", "now", "()Ljava/time/LocalDate;");
+        assertCall(TestCallKinds.READS_CLOCK, "java/time/Instant", "now", "()Ljava/time/Instant;");
+        assertCall(TestCallKinds.READS_CLOCK, "java/time/ZonedDateTime", "now", "(Ljava/time/ZoneId;)Ljava/time/ZonedDateTime;");
+        assertCall(TestCallKinds.READS_CLOCK, "java/lang/System", "currentTimeMillis", "()J");
+        assertCall(TestCallKinds.READS_CLOCK, "java/util/Date", "<init>", "()V");
+        assertCall(TestCallKinds.READS_CLOCK, "java/time/Clock", "systemUTC", "()Ljava/time/Clock;");
+        assertCall(0, "java/time/LocalDate", "now", "(Ljava/time/Clock;)Ljava/time/LocalDate;");
+        assertCall(0, "java/time/Clock", "fixed", "(Ljava/time/Instant;Ljava/time/ZoneId;)Ljava/time/Clock;");
+        assertCall(0, "java/util/Date", "<init>", "(J)V");
+        assertCall(0, "java/lang/System", "nanoTime", "()J");
+    }
+
+    @Test
+    void randomnessWithoutASeedIsUnseeded() {
+        assertCall(TestCallKinds.UNSEEDED_RANDOM, "java/util/Random", "<init>", "()V");
+        assertCall(TestCallKinds.UNSEEDED_RANDOM, "java/lang/Math", "random", "()D");
+        assertCall(TestCallKinds.UNSEEDED_RANDOM, "java/util/UUID", "randomUUID", "()Ljava/util/UUID;");
+        assertCall(TestCallKinds.UNSEEDED_RANDOM, "java/util/Collections", "shuffle", "(Ljava/util/List;)V");
+        assertCall(TestCallKinds.UNSEEDED_RANDOM, "kotlin/random/Random$Default", "nextInt", "()I");
+        assertCall(0, "java/util/Random", "<init>", "(J)V");
+        assertCall(0, "java/util/Collections", "shuffle", "(Ljava/util/List;Ljava/util/Random;)V");
+        assertCall(0, "java/util/UUID", "fromString", "(Ljava/lang/String;)Ljava/util/UUID;");
+    }
+
+    @Test
     void noMoreInteractionsPinsAndAsserts() {
         assertKinds(TestCallKinds.VERIFIES_NO_MORE_INTERACTIONS | TestCallKinds.ASSERTS,
                 "org/mockito/Mockito", "verifyNoMoreInteractions");
@@ -68,6 +96,11 @@ class TestCallKindsTest {
     private static void assertAsserts(String owner, String name) {
         assertTrue((TestCallKinds.of(new ClassFileCalls.Call(owner, name, "()V")) & TestCallKinds.ASSERTS) != 0,
                 owner + "." + name);
+    }
+
+    private static void assertCall(int expected, String owner, String name, String descriptor) {
+        assertEquals(expected, TestCallKinds.of(new ClassFileCalls.Call(owner, name, descriptor)),
+                owner + "." + name + descriptor);
     }
 
     private static void assertKinds(int expected, String owner, String name) {

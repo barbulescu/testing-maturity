@@ -147,6 +147,9 @@ public final class Classifier {
         if (isMutationRun(report)) {
             styles.add(TestStyle.MUTATION_TESTING);
         }
+        if (report != null && "FAILSAFE".equals(report.path("mavenPlugin").asText(null))) {
+            styles.add(TestStyle.SEPARATE_INTEGRATION_TESTS);
+        }
         JsonNode tests = report == null ? null : report.get("tests");
         if (tests == null) {
             return styles;
@@ -177,12 +180,21 @@ public final class Classifier {
         return styles;
     }
 
-    /** The styles of a module: those of its build's merged reports, plus mutation testing if PIT ran. */
+    /**
+     * The styles of a module: those of its build's merged reports, plus mutation testing if PIT
+     * ran, and separate integration tests if any report comes from Failsafe. Merging keeps the
+     * first report's {@code mavenPlugin}, so the reports are looked at one by one for that.
+     */
     public static Set<TestStyle> moduleStyles(List<JsonNode> reports) {
         List<JsonNode> testRuns = testRuns(reports);
         Set<TestStyle> styles = testRuns.isEmpty() ? EnumSet.noneOf(TestStyle.class) : styles(Reports.merge(testRuns));
         if (testRuns.size() < reports.size()) {
             styles.add(TestStyle.MUTATION_TESTING);
+        }
+        for (JsonNode report : testRuns) {
+            if ("FAILSAFE".equals(report.path("mavenPlugin").asText(null))) {
+                styles.add(TestStyle.SEPARATE_INTEGRATION_TESTS);
+            }
         }
         return styles;
     }
@@ -199,6 +211,9 @@ public final class Classifier {
         }
         springFindings(report.path("spring"), findings);
         mockingFindings(report.path("mocking"), findings);
+        if (report.path("onClasspath").path("powermock").asBoolean(false)) {
+            findings.put(Finding.POWERMOCK, "PowerMock on the test classpath");
+        }
         testFindings(report.path("tests"), report.path("spring"), findings);
 
         String bootVersion = report.path("versions").path("springBoot").asText(null);
@@ -293,6 +308,18 @@ public final class Classifier {
                 evidence.append(", ").append(count(awaiting, "waits", "wait")).append(" with Awaitility");
             }
             findings.put(Finding.SLEEPING_TESTS, evidence.toString());
+        }
+        int readingClock = code.path("readingClock").asInt(0);
+        int unseededRandom = code.path("unseededRandom").asInt(0);
+        if (readingClock + unseededRandom > 0) {
+            List<String> evidence = new ArrayList<>();
+            if (readingClock > 0) {
+                evidence.add(count(readingClock, "test reads", "tests read") + " the system clock");
+            }
+            if (unseededRandom > 0) {
+                evidence.add(count(unseededRandom, "test uses", "tests use") + " randomness without a seed");
+            }
+            findings.put(Finding.NONDETERMINISTIC_INPUTS, String.join(", ", evidence));
         }
         int fixedOrder = tests.path("fixedOrderClasses").asInt(0);
         if (fixedOrder > 0) {

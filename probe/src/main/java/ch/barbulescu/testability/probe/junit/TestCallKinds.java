@@ -19,6 +19,10 @@ final class TestCallKinds {
     static final int AWAITS = 1 << 3;
     /** WireMock: stubbing, verifying or starting a server, under its old and new package names. */
     static final int USES_WIREMOCK = 1 << 4;
+    /** The system clock: {@code now()}, {@code System.currentTimeMillis()}, {@code new Date()}. */
+    static final int READS_CLOCK = 1 << 5;
+    /** Randomness without a seed: {@code new Random()}, {@code Math.random()}, {@code UUID.randomUUID()}. */
+    static final int UNSEEDED_RANDOM = 1 << 6;
 
     /** A class (or package, with a trailing slash) and a method name prefix; null matches every method. */
     private static final class Rule {
@@ -76,7 +80,7 @@ final class TestCallKinds {
             new Rule("org/awaitility/", "until"),
             new Rule("com/tngtech/archunit/lang/", "check"),
             new Rule("com/github/tomakehurst/wiremock/", "verify"),
-            // Mock verifications: Mockito (also through BDD's then(mock).should()), mockito-kotlin, MockK.
+            // Mock verifications: Mockito (also through BDD's then(mock).should()), mockito-kotlin, MockK,
             new Rule("org/mockito/", "verify"),
             new Rule("org/mockito/BDDMockito$Then", "should"),
             new Rule("org/mockito/kotlin/", "verify"),
@@ -84,6 +88,11 @@ final class TestCallKinds {
             new Rule("io/mockk/", "verify"),
             new Rule("io/mockk/", "coVerify"),
             new Rule("io/mockk/", "confirmVerified"),
+            // EasyMock, and JMockit's verification blocks, which are anonymous subclasses.
+            new Rule("org/easymock/", "verify"),
+            new Rule("mockit/Verifications", "<init>"),
+            new Rule("mockit/FullVerifications", "<init>"),
+            new Rule("mockit/VerificationsInOrder", "<init>"),
             // A plain Java assert, or a test that throws one itself.
             new Rule("java/lang/AssertionError", "<init>"),
             new Rule("org/opentest4j/AssertionFailedError", "<init>"),
@@ -92,6 +101,25 @@ final class TestCallKinds {
     private static final Rule[] SLEEPS_RULES = {
             new Rule("java/lang/Thread", "sleep"),
             new Rule("java/util/concurrent/TimeUnit", "sleep"),
+    };
+
+    private static final String[] DATE_TIME_TYPES = {
+            "java/time/Instant", "java/time/LocalDate", "java/time/LocalDateTime", "java/time/LocalTime",
+            "java/time/OffsetDateTime", "java/time/OffsetTime", "java/time/ZonedDateTime",
+            "java/time/Year", "java/time/YearMonth", "java/time/MonthDay"};
+    private static final Rule[] CLOCK_RULES = {
+            new Rule("java/lang/System", "currentTimeMillis"),
+            new Rule("java/util/Calendar", "getInstance"),
+            new Rule("java/time/Clock", "system"),
+    };
+    private static final Rule[] RANDOM_RULES = {
+            new Rule("java/lang/Math", "random"),
+            new Rule("java/lang/StrictMath", "random"),
+            new Rule("java/util/UUID", "randomUUID"),
+            new Rule("java/util/concurrent/ThreadLocalRandom", "current"),
+            new Rule("java/security/SecureRandom", "<init>"),
+            new Rule("kotlin/random/Random$Default", null),
+            new Rule("kotlin/collections/CollectionsKt", "shuffled"),
     };
 
     private TestCallKinds() {
@@ -114,7 +142,43 @@ final class TestCallKinds {
         if (call.owner.startsWith("com/github/tomakehurst/wiremock/") || call.owner.startsWith("org/wiremock/")) {
             kinds |= USES_WIREMOCK;
         }
+        if (readsClock(call)) {
+            kinds |= READS_CLOCK;
+        }
+        if (isUnseededRandom(call)) {
+            kinds |= UNSEEDED_RANDOM;
+        }
         return kinds;
+    }
+
+    /**
+     * {@code now()} and {@code now(ZoneId)} of the {@code java.time} types read the system clock;
+     * {@code now(Clock)} reads the clock it's given. So do {@code new Date()} without a time.
+     */
+    private static boolean readsClock(ClassFileCalls.Call call) {
+        if ("now".equals(call.name) && !call.descriptor.contains("Ljava/time/Clock;")) {
+            for (String type : DATE_TIME_TYPES) {
+                if (type.equals(call.owner)) {
+                    return true;
+                }
+            }
+        }
+        if ("java/util/Date".equals(call.owner) && "<init>".equals(call.name) && "()V".equals(call.descriptor)) {
+            return true;
+        }
+        return matchesAny(CLOCK_RULES, call);
+    }
+
+    /** {@code new Random(seed)} and {@code Collections.shuffle(list, random)} repeat; their seedless forms don't. */
+    private static boolean isUnseededRandom(ClassFileCalls.Call call) {
+        if ("java/util/Random".equals(call.owner) && "<init>".equals(call.name) && "()V".equals(call.descriptor)) {
+            return true;
+        }
+        if ("java/util/Collections".equals(call.owner) && "shuffle".equals(call.name)
+                && "(Ljava/util/List;)V".equals(call.descriptor)) {
+            return true;
+        }
+        return matchesAny(RANDOM_RULES, call);
     }
 
     private static boolean isNoMoreInteractionsCall(ClassFileCalls.Call call) {

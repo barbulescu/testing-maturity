@@ -57,6 +57,8 @@ public final class ProbeRecorder {
     private final AtomicInteger testsWithoutAssertions = new AtomicInteger();
     private final AtomicInteger sleepingTests = new AtomicInteger();
     private final AtomicInteger awaitingTests = new AtomicInteger();
+    private final AtomicInteger clockReadingTests = new AtomicInteger();
+    private final AtomicInteger unseededRandomTests = new AtomicInteger();
     // Finished tests by where they sit, from the segments of their unique IDs.
     private final AtomicInteger parameterizedTests = new AtomicInteger();
     private final AtomicInteger dynamicTests = new AtomicInteger();
@@ -288,6 +290,16 @@ public final class ProbeRecorder {
     /** A test whose code calls {@code Thread.sleep} or {@code TimeUnit.sleep}: it waits a fixed time. */
     public void recordSleepingTest() {
         sleepingTests.incrementAndGet();
+    }
+
+    /** A test whose code reads the system clock, so it sees another time on every run. */
+    public void recordClockReadingTest() {
+        clockReadingTests.incrementAndGet();
+    }
+
+    /** A test whose code uses randomness without a seed, so it gets other values on every run. */
+    public void recordUnseededRandomTest() {
+        unseededRandomTests.incrementAndGet();
     }
 
     /** A test class that starts a WireMock server for its tests, or a test whose code calls WireMock. */
@@ -588,6 +600,7 @@ public final class ProbeRecorder {
         writer.name("workerId").value(workerId);
         writer.name("buildTool").value(safely(BuildTool::detect, "UNKNOWN"));
         writer.name("runner").value(this.<String>safely(Runner::detect, null));
+        writer.name("mavenPlugin").value(this.<String>safely(MavenPlugin::detect, null));
 
         writer.name("jvm").beginObject();
         writer.name("javaVersion").value(System.getProperty("java.version"));
@@ -666,6 +679,8 @@ public final class ProbeRecorder {
             writer.name("withoutAssertions").value(testsWithoutAssertions.get());
             writer.name("sleeping").value(sleepingTests.get());
             writer.name("awaiting").value(awaitingTests.get());
+            writer.name("readingClock").value(clockReadingTests.get());
+            writer.name("unseededRandom").value(unseededRandomTests.get());
             writer.endObject();
             writer.name("byTag").beginObject();
             for (Map.Entry<String, AtomicInteger> entry : new TreeMap<>(testsByTag).entrySet()) {

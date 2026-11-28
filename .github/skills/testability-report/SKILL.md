@@ -45,6 +45,7 @@ If you can't run it, apply the rules below by hand, the same way.
    - flags are `true` if any report has them (`used.testcontainers`, `used.wiremock`, `onClasspath.*`, `coverage.jacoco`)
    - lists get every distinct entry (`probeErrors`, `bootStarts.failureRootCauses`)
    - anything else (CI context, versions, build tool) comes from the first report that has it
+   - Surefire's and Failsafe's reports of a module (`mavenPlugin` `SUREFIRE` and `FAILSAFE`) are merged too: Failsafe's are the module's integration tests. Look at them apart when the question is about unit tests or integration tests only.
 5. **Watch for Gradle's test-retry plugin.** It reruns failed tests in a **new JVM**, so neither report counts a flaky test. Two reports for one module in one job (`ci.jobId`), where one has `tests.failed > 0`, and the build passed, mean a retry: treat it as a flaky test. You can't tell it apart from a failing parallel fork without the build's outcome, so ask.
 
 ## Step 3: Level and styles
@@ -62,7 +63,7 @@ The levels form one ladder; each requires the one before it. Use these unless th
 
 Always say **what blocks the next level**, with the field and its value. That's usually the most useful sentence in the answer, for example: "Level 3, not 4: `spring.testDatabaseReplacedClasses` is 2, so two test classes run on H2 instead of the configured database."
 
-Test styles describe how a module tests, not how well, and don't change the level: `property-based` (`tests.byEngine.jqwik`), `architecture-rules` (`archunit`), `bdd` (`cucumber`), `specification` (`spock`, `kotest`), `mutation-testing` (a PIT minion report), and `parameterized`, `dynamic`, `nested` (a count above 0 in `tests.style`).
+Test styles describe how a module tests, not how well, and don't change the level: `property-based` (`tests.byEngine.jqwik`), `architecture-rules` (`archunit`), `bdd` (`cucumber`), `specification` (`spock`, `kotest`), `mutation-testing` (a PIT minion report), `integration-test-phase` (a report with `"mavenPlugin": "FAILSAFE"`), and `parameterized`, `dynamic`, `nested` (a count above 0 in `tests.style`).
 
 ## Step 4: Findings
 
@@ -83,8 +84,10 @@ Findings are what the reports show that is worth fixing, next to the level. They
 | `lenient-mocks` | `testsUsingLenientMocks > 0` | mocking |
 | `spies` | `testsUsingSpies > 0` | mocking |
 | `pinned-interactions` | `testsVerifyingNoMoreInteractions > 0` | mocking |
+| `powermock` | `onClasspath.powermock` | mocking |
 | `no-assertions` | `tests.code.withoutAssertions > 0` | test code |
 | `sleeping-tests` | `tests.code.sleeping > 0` | test code |
+| `nondeterministic-inputs` | `tests.code.readingClock + unseededRandom > 0` | test code |
 | `fixed-order` | `tests.fixedOrderClasses > 0` | JUnit |
 | `slow-tests` | `byDuration` `1s-10s` + `10s+` > 0 | JUnit |
 | `disabled-tests` | `tests.skipped > 0` | JUnit |
@@ -98,7 +101,7 @@ You may also point out signals the classifier doesn't report, when the numbers s
 
 - `onClasspath.*` means **present**, not used. Testcontainers and WireMock are often inherited from a parent POM. Only `used.testcontainers` shows that Testcontainers talked to Docker. It stays `false` when `@Testcontainers(disabledWithoutDocker = true)` found no Docker: then look at `tests.skipped`. `used.wiremock` shows that a test class that ran declared a WireMock server, or that a test called WireMock. WireMock stands in for a remote service, so it counts for level 3, not level 4.
 - A missing section means its adapter never ran, not that its counts are zero. No `spring` section can mean a custom `@TestExecutionListeners` replaced Spring's defaults. No `tests` section under Surefire's JUnit 4 provider means the JUnit Platform never ran.
-- If `mocking.mockitoObserved` and `mocking.mockkObserved` are both `false`, every mock count is meaningless. If `mockitoVerificationsObserved` is `false` (Mockito older than `VerificationListener`), `testsVerifyingInteractions` misses plain `verify` calls. EasyMock and JMockit aren't seen at all.
+- If `mocking.mockitoObserved` and `mocking.mockkObserved` are both `false`, every mock count is meaningless. If `mockitoVerificationsObserved` is `false` (Mockito older than `VerificationListener`), `testsVerifyingInteractions` misses plain `verify` calls. EasyMock and JMockit are only seen on the classpath (`onClasspath.easymock`, `onClasspath.jmockit`): their mocks aren't counted, so mock counts are too low when they're there.
 - Mock counts are best effort: mocks created on another thread aren't counted, and a mock defined in a `@TestConfiguration` counts only for the first class that loads that context.
 - `testsUsingOnlyClassLevelMocks` includes Spring test classes whose mocks are all `@MockBean`/`@MockitoBean` fields, so it's high in most Spring applications. Don't call it a problem without looking at plain tests.
 - `coverage.jacoco` says whether JaCoCo's agent reached the test JVM, not how much code is covered. The percentages are in the build's own JaCoCo report.
@@ -177,6 +180,7 @@ Bring up only the signals that are present, and quote the numbers ("7 of 12 Spri
 - **`deep-stubs`** (`RETURNS_DEEP_STUBS`). The code reaches through chains of objects (`a.getB().getC().value()`). Pass the value it actually needs, or add a method on the first object.
 - **`lenient-mocks`.** Leniency hides stubbing the test no longer uses. Remove `lenient()`/`Strictness.LENIENT` and delete the stubs strict stubs then report as unused.
 - **`spies`.** Partial mocks mix the object under test with stubs, so the test checks a half-real object. Extract the stubbed behaviour into a collaborator and mock that.
+- **`powermock`.** PowerMock rewrites classes in its own class loader to mock statics, constructors and finals. It's no longer maintained, doesn't support JUnit 5 or current Mockito, and makes tests slow and fragile. Mockito's `mockStatic` and `mockConstruction` (Mockito 3.4+) cover most uses; better still, inject what the code now reaches statically.
 - **`pinned-interactions`.** `verifyNoMoreInteractions`, `verifyNoInteractions` and `only()` break on any new call, even when the result is still right. Keep them only where "nothing else may happen" is a real requirement (no payment sent, no email). Otherwise assert on the result.
 - **Many `testsVerifyingInteractions` compared to tests using mocks.** Prefer checking returned values and state over checking calls. Verify calls only for real side effects at the boundary (messages sent, external calls made).
 - **`plainTestsUsingMocks` close to `plainTests`.** Nearly every unit test mocks something. Look for value objects and pure functions that need no mocks, and for repeated stubbing that a fake would replace.
@@ -185,6 +189,7 @@ Bring up only the signals that are present, and quote the numbers ("7 of 12 Spri
 ### Test code
 
 - **`no-assertions`.** These tests run code and pass whatever it returns: they only fail when it throws, so they add coverage without checking behaviour, and mutation testing would show most of their mutants surviving. Add an assertion on the result or the state the code changed. A test that's there to show something doesn't throw should say so with `assertDoesNotThrow`. A Spring Boot `contextLoads()` can stay, but one is enough. If many tests check in a shared helper outside the test sources, the count is too high: say so.
+- **`nondeterministic-inputs`.** A test that reads the system clock or unseeded randomness runs against other inputs every time, so a failure may never come back when someone looks. Use fixed values: `Clock.fixed(...)` passed to the code (or `now(clock)`), a seeded `new Random(42)`, a fixed `UUID`, or jqwik/`@ParameterizedTest` when varied inputs are the point, which report the input that failed. If the code under test reads the clock itself, inject a `Clock` there too: that's the same cause as many `static-mocks`.
 - **`sleeping-tests`.** A fixed sleep is either too short (flaky on a slow CI runner) or too long (slow everywhere). Wait for the condition instead: Awaitility's `await().atMost(5, SECONDS).until(...)` or `untilAsserted(...)`, a `CountDownLatch`, or a `CompletableFuture`'s `get` with a timeout. For time-based logic, inject a `Clock` and advance it. `tests.code.awaiting` above 0 means the module already uses Awaitility, so point to it. Connect it to `slow-tests` and `flakyTests` when they're present too.
 
 ### JUnit-level smells
@@ -222,6 +227,8 @@ When the application's source is in the workspace, search the test sources (`src
 | `spies` | `spy(`, `@Spy`, `@SpyBean`, `@MockitoSpyBean`, `spyk`, `CALLS_REAL_METHODS` |
 | `pinned-interactions` | `verifyNoMoreInteractions`, `verifyNoInteractions`, `verifyZeroInteractions`, `only()` |
 | `no-assertions` | test methods without `assert`, `assertThat`, `verify`, `expect`, `should` or `check` calls, and their helpers |
+| `nondeterministic-inputs` | `LocalDate.now()`, `LocalDateTime.now()`, `Instant.now()`, `System.currentTimeMillis()`, `new Date()`, `new Random()`, `Math.random()`, `UUID.randomUUID()` in test sources |
+| `powermock` | `org.powermock`, `@RunWith(PowerMockRunner.class)`, `@PrepareForTest` |
 | `sleeping-tests` | `Thread.sleep`, `TimeUnit.*.sleep`, `SECONDS.sleep` in test sources and test helpers |
 | `fixed-order` | `@TestMethodOrder`, `@FixMethodOrder`, `@Order` |
 | `slow-tests` | `Thread.sleep`, `TimeUnit.*.sleep`, `SECONDS.sleep` |

@@ -25,6 +25,9 @@ class ClasspathPresenceTest {
         assertTrue(presence.get("wiremock"));
         assertTrue(presence.get("mockito"));
         assertFalse(presence.get("mockk"));
+        assertFalse(presence.get("easymock"));
+        assertFalse(presence.get("jmockit"));
+        assertFalse(presence.get("powermock"));
         assertTrue(presence.get("springBoot"));
         assertFalse(presence.get("h2"));
         assertFalse(presence.get("hsqldb"));

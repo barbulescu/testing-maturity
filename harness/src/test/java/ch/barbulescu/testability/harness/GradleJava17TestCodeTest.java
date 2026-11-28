@@ -18,7 +18,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * JUnit 4 assertion, a check in a helper class, an expected exception, a Mockito
  * {@code verify}, an assertion in a Kotlin lambda) next to tests that only call the code, also
  * a parameterized one: those count as tests without assertions. Two tests sleep before they
- * check, one in a helper, and one waits for a condition with Awaitility.
+ * check, one in a helper, and one waits for a condition with Awaitility. One
+ * test reads the system clock and one uses unseeded randomness, next to a
+ * fixed clock and a seeded {@code Random}.
  */
 class GradleJava17TestCodeTest {
 
@@ -51,11 +53,14 @@ class GradleJava17TestCodeTest {
         JsonNode expected = objectMapper.readTree(exampleDir.resolve("expected.json").toFile());
         JsonNode report = objectMapper.readTree(probeRun.reports.get(0));
         JsonSubset.assertSubset(expected, report, "$");
-        assertEquals("7 of 18 tests check nothing", Classifier.findings(report).get(Finding.NO_ASSERTIONS),
+        assertEquals("7 of 22 tests check nothing", Classifier.findings(report).get(Finding.NO_ASSERTIONS),
                 "the classifier must point at the tests without assertions:\n" + report);
         assertEquals("2 tests call Thread.sleep or TimeUnit.sleep, 1 waits with Awaitility",
                 Classifier.findings(report).get(Finding.SLEEPING_TESTS),
                 "the classifier must point at the sleeping tests:\n" + report);
+        assertEquals("1 test reads the system clock, 1 test uses randomness without a seed",
+                Classifier.findings(report).get(Finding.NONDETERMINISTIC_INPUTS),
+                "the classifier must point at the tests with changing inputs:\n" + report);
     }
 
     private String gradleCommand(boolean withProbe) {

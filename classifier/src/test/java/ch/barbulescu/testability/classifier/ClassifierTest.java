@@ -299,6 +299,22 @@ class ClassifierTest {
     }
 
     @Test
+    void aFailsafeReportShowsASeparateIntegrationTestPhase() throws IOException {
+        JsonNode unit = json("{\"mavenPlugin\":\"SUREFIRE\",\"tests\":{\"succeeded\":2}}");
+        JsonNode integration = json("{\"mavenPlugin\":\"FAILSAFE\",\"tests\":{\"succeeded\":1}}");
+        assertTrue(Classifier.moduleStyles(List.of(unit, integration)).contains(TestStyle.SEPARATE_INTEGRATION_TESTS));
+        assertTrue(Classifier.styles(integration).contains(TestStyle.SEPARATE_INTEGRATION_TESTS));
+        assertFalse(Classifier.moduleStyles(List.of(unit)).contains(TestStyle.SEPARATE_INTEGRATION_TESTS));
+    }
+
+    @Test
+    void powerMockOnTheClasspathIsAFinding() throws IOException {
+        assertEquals("PowerMock on the test classpath",
+                Classifier.findings(json("{\"onClasspath\":{\"powermock\":true,\"easymock\":true}}")).get(Finding.POWERMOCK));
+        assertTrue(Classifier.findings(json("{\"onClasspath\":{\"powermock\":false}}")).isEmpty());
+    }
+
+    @Test
     void contextCountWithoutLoadTimeStillShowsTheCount() throws IOException {
         assertEquals("5 contexts loaded",
                 Classifier.findings(json("{\"spring\":{\"contextsLoaded\":5}}")).get(Finding.MANY_CONTEXTS));
@@ -323,12 +339,14 @@ class ClassifierTest {
         Map<Finding, String> findings = Classifier.findings(json("""
                 {"tests":{"byEngine":{"junit-jupiter":40,"junit-vintage":3},"succeeded":40,"failed":1,"aborted":1,"skipped":2,
                           "fixedOrderClasses":1,"byDuration":{"<100ms":35,"100ms-1s":5,"1s-10s":3,"10s+":1},
-                          "maxTestDurationMs":12500,"code":{"scanned":41,"withoutAssertions":5,"sleeping":1,"awaiting":0}},
+                          "maxTestDurationMs":12500,"code":{"scanned":41,"withoutAssertions":5,"sleeping":1,"awaiting":0,
+                                  "readingClock":2,"unseededRandom":0}},
                  "coverage":{"jacoco":false}}"""));
-        assertEquals(List.of(Finding.NO_ASSERTIONS, Finding.SLEEPING_TESTS, Finding.FIXED_ORDER, Finding.SLOW_TESTS, Finding.DISABLED_TESTS, Finding.JUNIT4,
+        assertEquals(List.of(Finding.NO_ASSERTIONS, Finding.SLEEPING_TESTS, Finding.NONDETERMINISTIC_INPUTS, Finding.FIXED_ORDER, Finding.SLOW_TESTS, Finding.DISABLED_TESTS, Finding.JUNIT4,
                 Finding.COVERAGE_NOT_MEASURED), List.copyOf(findings.keySet()));
         assertEquals("5 of 41 tests check nothing", findings.get(Finding.NO_ASSERTIONS));
         assertEquals("1 test calls Thread.sleep or TimeUnit.sleep", findings.get(Finding.SLEEPING_TESTS));
+        assertEquals("2 tests read the system clock", findings.get(Finding.NONDETERMINISTIC_INPUTS));
         assertEquals("1 class with a fixed test order", findings.get(Finding.FIXED_ORDER));
         assertEquals("4 tests over 1 s, the slowest 12500 ms", findings.get(Finding.SLOW_TESTS));
         assertEquals("2 of 44 tests disabled", findings.get(Finding.DISABLED_TESTS));

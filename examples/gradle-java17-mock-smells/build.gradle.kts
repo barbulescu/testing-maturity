@@ -24,6 +24,8 @@ dependencies {
     testImplementation(platform("org.junit:junit-bom:5.11.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("org.mockito:mockito-junit-jupiter:5.14.2")
+    // A second mock library, whose mocks the probe doesn't count.
+    testImplementation("org.easymock:easymock:5.5.0")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 
     if (project.hasProperty("testability.probe.repo")) {

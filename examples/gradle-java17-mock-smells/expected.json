@@ -1,13 +1,19 @@
 {
   "schemaVersion": 1,
   "buildTool": "GRADLE",
+  "onClasspath": {
+    "mockito": true,
+    "easymock": true,
+    "jmockit": false,
+    "powermock": false
+  },
   "tests": {
-    "succeeded": 9,
+    "succeeded": 10,
     "failed": 0
   },
   "mocking": {
     "mockitoObserved": true,
-    "plainTests": 9,
+    "plainTests": 10,
     "plainTestsUsingMocks": 8,
     "testsUsingStaticMocks": 1,
     "testsUsingDeepStubs": 1,

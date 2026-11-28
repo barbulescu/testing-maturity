@@ -32,12 +32,16 @@ public enum Finding {
     LENIENT_MOCKS("lenient-mocks"),
     /** {@code mocking.testsUsingSpies}. */
     SPIES("spies"),
+    /** {@code onClasspath.powermock}: mocking statics, constructors and finals by rewriting classes. */
+    POWERMOCK("powermock"),
     /** {@code mocking.testsVerifyingNoMoreInteractions}: tests that break on any new call. */
     PINNED_INTERACTIONS("pinned-interactions"),
     /** {@code tests.code.withoutAssertions}: tests that pass whatever the code returns. */
     NO_ASSERTIONS("no-assertions"),
     /** {@code tests.code.sleeping}: tests that wait a fixed time instead of for a condition. */
     SLEEPING_TESTS("sleeping-tests"),
+    /** {@code tests.code.readingClock} and {@code unseededRandom}: inputs that change on every run. */
+    NONDETERMINISTIC_INPUTS("nondeterministic-inputs"),
     /** {@code tests.fixedOrderClasses}: tests that likely depend on each other. */
     FIXED_ORDER("fixed-order"),
     /** {@code tests.byDuration}: tests that take over a second each. */

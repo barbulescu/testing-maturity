@@ -14,7 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Common Mockito smells in plain JUnit 5 tests, one test class per smell,
  * each next to a test without it. Proves every smell is counted per test
- * that uses it, and only for those tests.
+ * that uses it, and only for those tests. An EasyMock test shows a second
+ * mock library on the classpath, whose mocks aren't counted.
  */
 class GradleJava17MockSmellsTest {
 
