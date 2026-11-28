@@ -13,6 +13,10 @@ final class TestCallKinds {
     static final int VERIFIES_NO_MORE_INTERACTIONS = 1;
     /** An assertion, a verification, or anything else that fails the test when a check fails. */
     static final int ASSERTS = 1 << 1;
+    /** {@code Thread.sleep} or {@code TimeUnit.sleep}: waiting a fixed time instead of for a condition. */
+    static final int SLEEPS = 1 << 2;
+    /** Awaitility: waiting for a condition. */
+    static final int AWAITS = 1 << 3;
 
     /** A class (or package, with a trailing slash) and a method name prefix; null matches every method. */
     private static final class Rule {
@@ -83,6 +87,11 @@ final class TestCallKinds {
             new Rule("org/opentest4j/AssertionFailedError", "<init>"),
     };
 
+    private static final Rule[] SLEEPS_RULES = {
+            new Rule("java/lang/Thread", "sleep"),
+            new Rule("java/util/concurrent/TimeUnit", "sleep"),
+    };
+
     private TestCallKinds() {
     }
 
@@ -93,6 +102,12 @@ final class TestCallKinds {
         }
         if (matchesAny(ASSERTIONS, call)) {
             kinds |= ASSERTS;
+        }
+        if (matchesAny(SLEEPS_RULES, call)) {
+            kinds |= SLEEPS;
+        }
+        if (call.owner.startsWith("org/awaitility/")) {
+            kinds |= AWAITS;
         }
         return kinds;
     }

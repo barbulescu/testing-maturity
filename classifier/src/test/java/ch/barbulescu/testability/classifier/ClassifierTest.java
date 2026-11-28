@@ -306,11 +306,12 @@ class ClassifierTest {
         Map<Finding, String> findings = Classifier.findings(json("""
                 {"tests":{"byEngine":{"junit-jupiter":40,"junit-vintage":3},"succeeded":40,"failed":1,"aborted":1,"skipped":2,
                           "fixedOrderClasses":1,"byDuration":{"<100ms":35,"100ms-1s":5,"1s-10s":3,"10s+":1},
-                          "maxTestDurationMs":12500,"code":{"scanned":41,"withoutAssertions":5}},
+                          "maxTestDurationMs":12500,"code":{"scanned":41,"withoutAssertions":5,"sleeping":1,"awaiting":0}},
                  "coverage":{"jacoco":false}}"""));
-        assertEquals(List.of(Finding.NO_ASSERTIONS, Finding.FIXED_ORDER, Finding.SLOW_TESTS, Finding.DISABLED_TESTS, Finding.JUNIT4,
+        assertEquals(List.of(Finding.NO_ASSERTIONS, Finding.SLEEPING_TESTS, Finding.FIXED_ORDER, Finding.SLOW_TESTS, Finding.DISABLED_TESTS, Finding.JUNIT4,
                 Finding.COVERAGE_NOT_MEASURED), List.copyOf(findings.keySet()));
         assertEquals("5 of 41 tests check nothing", findings.get(Finding.NO_ASSERTIONS));
+        assertEquals("1 test calls Thread.sleep or TimeUnit.sleep", findings.get(Finding.SLEEPING_TESTS));
         assertEquals("1 class with a fixed test order", findings.get(Finding.FIXED_ORDER));
         assertEquals("4 tests over 1 s, the slowest 12500 ms", findings.get(Finding.SLOW_TESTS));
         assertEquals("2 of 44 tests disabled", findings.get(Finding.DISABLED_TESTS));

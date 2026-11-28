@@ -35,11 +35,19 @@ class TestCallKindsTest {
     @Test
     void callsThatOnlySetUpDoNotAssert() {
         assertKinds(0, "org/springframework/test/web/servlet/MockMvc", "perform");
-        assertKinds(0, "org/awaitility/Awaitility", "await");
         assertKinds(0, "org/mockito/Mockito", "when");
         assertKinds(0, "io/mockk/MockKKt", "every");
         assertKinds(0, "junit/framework/TestCase", "setUp");
         assertKinds(0, "org/junit/Assume", "assumeTrue");
+    }
+
+    @Test
+    void sleepingAndWaitingForAConditionAreToldApart() {
+        assertKinds(TestCallKinds.SLEEPS, "java/lang/Thread", "sleep");
+        assertKinds(TestCallKinds.SLEEPS, "java/util/concurrent/TimeUnit", "sleep");
+        assertKinds(0, "java/lang/Thread", "start");
+        assertKinds(TestCallKinds.AWAITS, "org/awaitility/Awaitility", "await");
+        assertKinds(TestCallKinds.AWAITS | TestCallKinds.ASSERTS, "org/awaitility/core/ConditionFactory", "until");
     }
 
     @Test

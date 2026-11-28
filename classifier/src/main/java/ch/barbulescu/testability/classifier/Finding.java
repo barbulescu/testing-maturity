@@ -32,6 +32,8 @@ public enum Finding {
     PINNED_INTERACTIONS("pinned-interactions"),
     /** {@code tests.code.withoutAssertions}: tests that pass whatever the code returns. */
     NO_ASSERTIONS("no-assertions"),
+    /** {@code tests.code.sleeping}: tests that wait a fixed time instead of for a condition. */
+    SLEEPING_TESTS("sleeping-tests"),
     /** {@code tests.fixedOrderClasses}: tests that likely depend on each other. */
     FIXED_ORDER("fixed-order"),
     /** {@code tests.byDuration}: tests that take over a second each. */

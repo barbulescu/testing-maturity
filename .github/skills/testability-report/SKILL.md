@@ -82,6 +82,7 @@ Findings are what the reports show that is worth fixing, next to the level. They
 | `spies` | `testsUsingSpies > 0` | mocking |
 | `pinned-interactions` | `testsVerifyingNoMoreInteractions > 0` | mocking |
 | `no-assertions` | `tests.code.withoutAssertions > 0` | test code |
+| `sleeping-tests` | `tests.code.sleeping > 0` | test code |
 | `fixed-order` | `tests.fixedOrderClasses > 0` | JUnit |
 | `slow-tests` | `byDuration` `1s-10s` + `10s+` > 0 | JUnit |
 | `disabled-tests` | `tests.skipped > 0` | JUnit |
@@ -180,6 +181,7 @@ Bring up only the signals that are present, and quote the numbers ("7 of 12 Spri
 ### Test code
 
 - **`no-assertions`.** These tests run code and pass whatever it returns: they only fail when it throws, so they add coverage without checking behaviour, and mutation testing would show most of their mutants surviving. Add an assertion on the result or the state the code changed. A test that's there to show something doesn't throw should say so with `assertDoesNotThrow`. A Spring Boot `contextLoads()` can stay, but one is enough. If many tests check in a shared helper outside the test sources, the count is too high: say so.
+- **`sleeping-tests`.** A fixed sleep is either too short (flaky on a slow CI runner) or too long (slow everywhere). Wait for the condition instead: Awaitility's `await().atMost(5, SECONDS).until(...)` or `untilAsserted(...)`, a `CountDownLatch`, or a `CompletableFuture`'s `get` with a timeout. For time-based logic, inject a `Clock` and advance it. `tests.code.awaiting` above 0 means the module already uses Awaitility, so point to it. Connect it to `slow-tests` and `flakyTests` when they're present too.
 
 ### JUnit-level smells
 
@@ -214,6 +216,7 @@ When the application's source is in the workspace, search the test sources (`src
 | `spies` | `spy(`, `@Spy`, `@SpyBean`, `@MockitoSpyBean`, `spyk`, `CALLS_REAL_METHODS` |
 | `pinned-interactions` | `verifyNoMoreInteractions`, `verifyNoInteractions`, `verifyZeroInteractions`, `only()` |
 | `no-assertions` | test methods without `assert`, `assertThat`, `verify`, `expect`, `should` or `check` calls, and their helpers |
+| `sleeping-tests` | `Thread.sleep`, `TimeUnit.*.sleep`, `SECONDS.sleep` in test sources and test helpers |
 | `fixed-order` | `@TestMethodOrder`, `@FixMethodOrder`, `@Order` |
 | `slow-tests` | `Thread.sleep`, `TimeUnit.*.sleep`, `SECONDS.sleep` |
 | `disabled-tests` | `@Disabled`, `@Ignore`, `@DisabledIf*`, `disabledWithoutDocker` |

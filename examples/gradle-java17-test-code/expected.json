@@ -3,14 +3,16 @@
   "buildTool": "GRADLE",
   "tests": {
     "byEngine": {
-      "junit-jupiter": 12,
+      "junit-jupiter": 15,
       "junit-vintage": 3
     },
-    "succeeded": 15,
+    "succeeded": 18,
     "failed": 0,
     "code": {
-      "scanned": 15,
-      "withoutAssertions": 7
+      "scanned": 18,
+      "withoutAssertions": 7,
+      "sleeping": 2,
+      "awaiting": 1
     }
   },
   "mocking": {

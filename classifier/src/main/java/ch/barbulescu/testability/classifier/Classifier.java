@@ -273,6 +273,16 @@ public final class Classifier {
             findings.put(Finding.NO_ASSERTIONS, withoutAssertions + " of "
                     + count(code.path("scanned").asInt(0), "test", "tests") + " check nothing");
         }
+        int sleeping = code.path("sleeping").asInt(0);
+        if (sleeping > 0) {
+            StringBuilder evidence = new StringBuilder(count(sleeping, "test calls", "tests call"))
+                    .append(" Thread.sleep or TimeUnit.sleep");
+            int awaiting = code.path("awaiting").asInt(0);
+            if (awaiting > 0) {
+                evidence.append(", ").append(count(awaiting, "waits", "wait")).append(" with Awaitility");
+            }
+            findings.put(Finding.SLEEPING_TESTS, evidence.toString());
+        }
         int fixedOrder = tests.path("fixedOrderClasses").asInt(0);
         if (fixedOrder > 0) {
             findings.put(Finding.FIXED_ORDER, count(fixedOrder, "class", "classes") + " with a fixed test order");

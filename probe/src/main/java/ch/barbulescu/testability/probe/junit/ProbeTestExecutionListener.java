@@ -283,6 +283,12 @@ public final class ProbeTestExecutionListener implements TestExecutionListener {
                 // A verify seen at run time is a check too, also one made in a library's helper,
                 // where the bytecode isn't followed.
                 recorder.recordTestCode((codeKinds & TestCallKinds.ASSERTS) != 0 || verificationKinds != 0);
+                if ((codeKinds & TestCallKinds.SLEEPS) != 0) {
+                    recorder.recordSleepingTest();
+                }
+                if ((codeKinds & TestCallKinds.AWAITS) != 0) {
+                    recorder.recordAwaitingTest();
+                }
             }
         });
         Safe.run(() -> {

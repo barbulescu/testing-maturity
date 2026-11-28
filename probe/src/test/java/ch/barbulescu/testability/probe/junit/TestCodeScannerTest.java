@@ -272,6 +272,31 @@ class TestCodeScannerTest {
         }
     }
 
+    @SuppressWarnings("unused")
+    static class SleepingFixture {
+        void sleeps() throws InterruptedException {
+            Thread.sleep(1);
+        }
+
+        void sleepsInAHelper() throws InterruptedException {
+            pause();
+        }
+
+        void doesNotSleep() {
+        }
+
+        private void pause() throws InterruptedException {
+            java.util.concurrent.TimeUnit.MILLISECONDS.sleep(1);
+        }
+    }
+
+    @Test
+    void sleepingIsFoundAlsoInHelpers() {
+        assertTrue((kindsOf(SleepingFixture.class, "sleeps") & TestCallKinds.SLEEPS) != 0);
+        assertTrue((kindsOf(SleepingFixture.class, "sleepsInAHelper") & TestCallKinds.SLEEPS) != 0);
+        assertEquals(0, kindsOf(SleepingFixture.class, "doesNotSleep") & TestCallKinds.SLEEPS);
+    }
+
     @Test
     void aTestWithoutAnyCheckDoesNotAssert() {
         assertFalse(asserts(AssertionsFixture.class, "noCheck"));
