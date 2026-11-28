@@ -29,12 +29,14 @@ final class PitestReports {
     }
 
     static void assertMinionReportsMarked(BuildResult probeRun, JsonNode expected) throws IOException {
+        List<JsonNode> allReports = new ArrayList<>();
         List<JsonNode> testTaskReports = new ArrayList<>();
         List<JsonNode> minionReports = new ArrayList<>();
         Set<String> workerIds = new HashSet<>();
         Set<String> moduleDirs = new HashSet<>();
         for (String raw : probeRun.reports) {
             JsonNode report = OBJECT_MAPPER.readTree(raw);
+            allReports.add(report);
             (Classifier.isMutationRun(report) ? minionReports : testTaskReports).add(report);
             workerIds.add(report.get("workerId").asText());
             moduleDirs.add(report.get("moduleDir").asText());
@@ -59,5 +61,11 @@ final class PitestReports {
             killedMutants += minion.get("tests").get("failed").asInt();
         }
         assertTrue(killedMutants > 0, "killed mutants show up as failed tests in the minions' reports");
+
+        // Taken together, the module shows mutation testing, but PIT only lifts a module that is
+        // already at level 4, and this one has no real infrastructure.
+        assertEquals(Level.TESTS_PASS_CLEANLY, Classifier.classifyModule(allReports),
+                "killed mutants mustn't lower the module's level either");
+        assertTrue(Classifier.moduleStyles(allReports).contains(TestStyle.MUTATION_TESTING));
     }
 }
