@@ -50,7 +50,8 @@ jobs:
     name: Publish ${{ needs.check-tag.outputs.version }} to Maven Central
     needs: [check-tag, ci]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Room for the 30 minutes the publish step may wait for Central, plus the build.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
 
@@ -75,11 +76,13 @@ jobs:
 
       # Signs with the CI-only subkey and waits until Central reports the release as published,
       # so a deployment Central rejects fails this job. Both artifacts share the version: the
-      # extension adds the probe of its own version.
+      # extension adds the probe of its own version. Central can take longer to publish than the
+      # plugin's default 15-minute wait (0.3.0 was still PUBLISHING after it), so it waits 30.
       - run: >-
           ./gradlew :probe:publishAndReleaseToMavenCentral :maven-extension:publishAndReleaseToMavenCentral
           -PreleaseVersion=${{ needs.check-tag.outputs.version }}
           -PmavenCentralDeploymentValidation=PUBLISHED
+          -PSONATYPE_CLOSE_TIMEOUT_SECONDS=1800
         env:
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
